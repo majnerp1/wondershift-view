@@ -7,6 +7,7 @@ from math import asin, cos, isfinite, radians, sin, sqrt
 from pathlib import Path
 import re
 import sqlite3
+from statistics import median
 from xml.etree import ElementTree
 
 SUFFIX = "_full_ride"
@@ -14,6 +15,34 @@ SUFFIX = "_full_ride"
 
 def number(value):
     return value if type(value) in (int, float) and isfinite(value) else None
+
+
+def filtered_gps_speeds(samples):
+    """Vyřadí neplatné rychlosti a krátké špičky obklopené pomalejší jízdou."""
+    raw = []
+    for _, _, props in samples:
+        value = number((props.get("gps") or {}).get("gps_speed_mps"))
+        raw.append(value * 3.6 if value is not None and 0 <= value <= 300 / 3.6 else None)
+    result = raw.copy()
+    for i, (time, _, _) in enumerate(samples):
+        if time is None or raw[i] is None:
+            continue
+        before = []
+        after = []
+        for j in range(max(0, i - 8), min(len(raw), i + 9)):
+            neighbor_time = samples[j][0]
+            if j == i or neighbor_time is None or raw[j] is None:
+                continue
+            age = (neighbor_time - time).total_seconds()
+            if -8 <= age < 0:
+                before.append(raw[j])
+            elif 0 < age <= 8:
+                after.append(raw[j])
+        if len(before) >= 2 and len(after) >= 2:
+            reference = max(median(before), median(after))
+            if raw[i] - reference > max(25, reference * 0.35):
+                result[i] = None
+    return result
 
 
 def timestamp(value):
@@ -137,14 +166,10 @@ def read_ride(path, zone, detail=False, geometry_only=False):
     odo, speeds, gps_speeds, markers = [], [], [], []
     charts = {"can": [], "gps": [], "rpm": []}
     abs_active, lean = False, None
-    for time, coord, props in sorted(samples, key=lambda row: row[0].timestamp() if row[0] else float("inf")):
+    ordered = sorted(samples, key=lambda row: row[0].timestamp() if row[0] else float("inf"))
+    for (time, coord, props), speed_gps in zip(ordered, filtered_gps_speeds(ordered)):
         moto = props.get("moto") or {}
-        gps = props.get("gps") or {}
-        speed, speed_gps, rpm = map(number, (moto.get("SPEED_KMH"), gps.get("gps_speed_mps"), moto.get("RPM")))
-        # Extrémní skok GPS nesmí ovlivnit graf ani maximum.
-        speed_gps = speed_gps * 3.6 if speed_gps is not None else None
-        if speed_gps is not None and not 0 <= speed_gps <= 300:
-            speed_gps = None
+        speed, rpm = map(number, (moto.get("SPEED_KMH"), moto.get("RPM")))
         reading = number(moto.get("ODO_KM"))
         if time and reading is not None and reading >= 0:
             odo.append((time, reading))
@@ -236,10 +261,11 @@ class Archive:
         errors = 0
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
+            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 1
             for key, path in files.items():
                 stat = path.stat()
                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
-                if old.get(key) == fingerprint:
+                if not recalculate and old.get(key) == fingerprint:
                     continue
                 try:
                     summary = read_ride(path, self.zone)
@@ -248,6 +274,8 @@ class Archive:
                     continue
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
+            if files and not errors and recalculate:
+                db.execute("PRAGMA user_version = 1")
             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
             if files:
                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])

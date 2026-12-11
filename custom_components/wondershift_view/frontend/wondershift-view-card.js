@@ -1,4 +1,4 @@
-import { rideColor } from "./route-map.js?v=0.1.21";
+import { rideColor } from "./route-map.js?v=0.1.23";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -14,7 +14,7 @@ class WonderShiftViewCard extends HTMLElement {
         button, select, input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
           border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; }
         button { cursor: pointer; }
-        .rides { display: grid; gap: 6px; max-height: 55vh; overflow: auto; }
+        .rides { display: grid; gap: 6px; }
         .rides button { text-align: left; }
         fieldset label { display: inline-flex; align-items: center; margin: 4px 10px 4px 0; }
         canvas { width: 100%; height: 150px; display: block; }
@@ -54,7 +54,18 @@ class WonderShiftViewCard extends HTMLElement {
       }
       const id = this.config.selected || "sensor.wondershift_view_vybrana_jizda";
       const state = this._hass.states[id] || {entity_id: id, state: "active"};
-      const extrema = markers.filter(marker => !["start", "finish"].includes(marker.properties.kind));
+      const icons = {
+        start: "mdi:play-circle",
+        finish: "mdi:flag-checkered",
+        min_elevation: "mdi:image-filter-hdr",
+        max_elevation: "mdi:image-filter-hdr",
+        min_speed_gps: "mdi:speedometer-slow",
+        max_speed_gps: "mdi:speedometer",
+        min_speed_can: "mdi:speedometer-slow",
+        max_speed_can: "mdi:speedometer",
+      };
+      const extrema = markers.filter(marker => !Object.hasOwn(icons, marker.properties.kind));
+      const pointLabels = [];
       const localState = {
         ...state,
         attributes: {...state.attributes, latitude: y, longitude: x,
@@ -82,15 +93,19 @@ class WonderShiftViewCard extends HTMLElement {
       if (extrema.length) entities.push(geojsonEntity(id, "#2563eb"));
       for (const marker of markers) {
         const kind = marker.properties.kind;
-        if (kind !== "start" && kind !== "finish") continue;
+        if (!Object.hasOwn(icons, kind)) continue;
         const entity = `sensor.wondershift_view_map_${kind}`;
         const [longitude, latitude] = marker.geometry.coordinates;
         mapStates[entity] = {...state, entity_id: entity, attributes: {
           latitude, longitude, friendly_name: marker.properties.Název,
         }};
-        entities.push({entity, display: "icon", size: 30,
-          icon: kind === "start" ? "mdi:play-circle" : "mdi:flag-checkered",
-          color: kind === "start" ? "#15803d" : "#b91c1c",
+        const minimum = kind.startsWith("min_");
+        const maximum = kind.startsWith("max_");
+        if (minimum || maximum) pointLabels.push([longitude, latitude,
+          [marker.properties.Název, marker.properties.Hodnota].filter(Boolean)]);
+        entities.push({entity, display: "icon", size: 30, icon: icons[kind],
+          label: minimum ? "↓" : maximum ? "↑" : undefined,
+          color: minimum ? "#2563eb" : maximum ? "#b45309" : kind === "start" ? "#15803d" : "#b91c1c",
           tap_action: {action: "none"}});
       }
       const mapConfig = this.config.map_card || {};
@@ -112,10 +127,10 @@ class WonderShiftViewCard extends HTMLElement {
       const showMap = (base) => {
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
-          plugins: [...(options.plugins || []), ...(routePoints.length ? [{
+          plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.21", import.meta.url).href,
-            options: {points: routePoints},
+            url: new URL("./route-point-tooltip.js?v=0.1.23", import.meta.url).href,
+            options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
           tile_layer_attribution: base?.attribution ?? options.tile_layer_attribution,
@@ -195,13 +210,12 @@ class WonderShiftViewCard extends HTMLElement {
   }
 
   render() {
-    const scroll = this.body.querySelector(".rides")?.scrollTop ?? Number(sessionStorage.getItem("wondershift-scroll") || 0);
     this.body.replaceChildren();
     if (this.config.mode === "detail") this.detail();
-    else this.catalog(scroll);
+    else this.catalog();
   }
 
-  catalog(scroll) {
+  catalog() {
     const filters = this.element(this.body, "div");
     filters.className = "filters";
     const select = this.element(filters, "select");
@@ -218,8 +232,6 @@ class WonderShiftViewCard extends HTMLElement {
     const update = () => {
       this.filter = {period: select.value, date: date.value || this.dateKey(new Date())};
       sessionStorage.setItem("wondershift-period", JSON.stringify(this.filter));
-      sessionStorage.removeItem("wondershift-scroll");
-      this.body.querySelector(".rides")?.scrollTo(0, 0);
       this.render();
     };
     select.onchange = date.onchange = update;
@@ -337,7 +349,6 @@ class WonderShiftViewCard extends HTMLElement {
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
       button.prepend(dot);
       button.onclick = async () => {
-        sessionStorage.setItem("wondershift-scroll", String(list.scrollTop));
         list.inert = true;
         status.hidden = false;
         status.textContent = "Načítám jízdu ze Synology…";
@@ -349,7 +360,6 @@ class WonderShiftViewCard extends HTMLElement {
         } finally { list.inert = false; }
       };
     }
-    list.scrollTop = scroll;
   }
 
   periodChart(rides) {

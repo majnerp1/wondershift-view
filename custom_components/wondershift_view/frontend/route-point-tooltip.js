@@ -3,13 +3,31 @@ export default function (L, Plugin) {
     constructor(map, name, options) {
       super(map, name, options);
       this.points = options.points;
+      this.labels = options.labels || [];
     }
 
     renderMap() {
       if (this.tooltip) return;
       this.tooltip = L.tooltip({direction: "top", offset: [0, -8]});
+      this.map.eachLayer(this.bindLabel, this);
+      this.map.on("layeradd", this.onLayerAdded, this);
       this.map.on("mousemove click", this.showPoint, this);
       this.map.on("mouseout movestart zoomstart", this.hidePoint, this);
+    }
+
+    onLayerAdded(event) {
+      this.bindLabel(event.layer);
+    }
+
+    bindLabel(layer) {
+      if (!(layer instanceof L.Marker) || layer.getTooltip()) return;
+      const position = layer.getLatLng();
+      const match = this.labels.find(([lon, lat]) => position.equals([lat, lon], 1e-8));
+      if (!match) return;
+      const content = document.createElement("div");
+      content.textContent = match[2].join(" · ");
+      layer.bindTooltip(content, {direction: "top"});
+      layer.on("click", () => layer.openTooltip());
     }
 
     showPoint(event) {
@@ -51,6 +69,7 @@ export default function (L, Plugin) {
     }
 
     destroy() {
+      this.map.off("layeradd", this.onLayerAdded, this);
       this.map.off("mousemove click", this.showPoint, this);
       this.map.off("mouseout movestart zoomstart", this.hidePoint, this);
       this.hidePoint();
