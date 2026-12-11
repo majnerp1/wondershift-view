@@ -1,4 +1,4 @@
-# WonderShift View 0.1.16
+# WonderShift View 0.1.18
 
 Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
@@ -15,7 +15,7 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.16`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.18`.
 
 ## Archiv a mapa
 
@@ -44,3 +44,5 @@ WonderShift View ji vloží do své karty a předá jí výsledky filtru nebo vy
 Volitelné nastavení podkladu patří v YAML karty WonderShift pod `map_card`.
 Pod tímto klíčem lze použít například `tile_layer_url`, `tile_layer_attribution` a `tile_layers`.
 Při použití Mapy.com nastav vlastní API klíč, logo a autorské údaje podle dokumentace poskytovatele.
+
+Po zadání `map_card.mapy_api_key` nabízí karta jeden aktivní podklad z nabídky OpenStreetMap a Mapy.com (silniční, turistická, letecká a zimní). Další podklady lze přidat jako položky `map_card.base_maps` s poli `name`, `url` a `attribution`. Volba se pamatuje v aktuální relaci prohlížeče.

@@ -1,4 +1,4 @@
-import { rideColor } from "./route-map.js?v=0.1.16";
+import { rideColor } from "./route-map.js?v=0.1.18";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -80,13 +80,53 @@ class WonderShiftViewCard extends HTMLElement {
       }
       if (markers.length) entities.push(geojsonEntity(id, "#2563eb"));
       const mapConfig = this.config.map_card || {};
-      const card = helpers.createCardElement({
-        ...mapConfig, type: "custom:map-card", focus_entity: id, zoom,
-        tile_layer_options: {referrerPolicy: "strict-origin", ...mapConfig.tile_layer_options},
-        entities,
-      });
-      card.hass = {...this._hass, states: mapStates};
-      host.replaceChildren(card);
+      const {mapy_api_key: apiKey, base_maps: extraMaps, ...options} = mapConfig;
+      const osm = {name: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxNativeZoom: 19};
+      const basemaps = [osm];
+      if (apiKey) {
+        const attribution = '<a href="https://mapy.com/"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" style="height:30px"></a> ' +
+          '<a href="https://api.mapy.com/copyright">© Seznam.cz a.s. and others</a>';
+        for (const [id, name] of [["basic", "Silniční"], ["outdoor", "Turistická"], ["aerial", "Letecká"], ["winter", "Zimní"]]) {
+          basemaps.push({name: `Mapy.com – ${name}`, attribution, maxNativeZoom: 20,
+            url: `https://api.mapy.com/v1/maptiles/${id}/256/{z}/{x}/{y}?apikey=${encodeURIComponent(apiKey)}`});
+        }
+      }
+      if (Array.isArray(extraMaps)) basemaps.push(...extraMaps.filter(item => item?.name && item.url && item.attribution));
+      const mapHost = document.createElement("div");
+      const showMap = (base) => {
+        const card = helpers.createCardElement({
+          ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+          tile_layer_url: base?.url ?? options.tile_layer_url,
+          tile_layer_attribution: base?.attribution ?? options.tile_layer_attribution,
+          tile_layers: base ? [] : options.tile_layers,
+          tile_layer_options: {referrerPolicy: "strict-origin", ...options.tile_layer_options,
+            ...(base?.maxNativeZoom ? {maxNativeZoom: base.maxNativeZoom} : {})},
+        });
+        card.hass = {...this._hass, states: mapStates};
+        mapHost.replaceChildren(card);
+      };
+      if (basemaps.length === 1) {
+        showMap();
+        host.replaceChildren(mapHost);
+      } else {
+        const label = document.createElement("label");
+        label.textContent = "Mapový podklad ";
+        const select = document.createElement("select");
+        const storageKey = "wondershift-view-basemap";
+        const preferred = sessionStorage.getItem(storageKey) || "Mapy.com – Silniční";
+        for (const {name} of basemaps) select.add(new Option(name, name));
+        select.value = basemaps.some(base => base.name === preferred) ? preferred : osm.name;
+        const change = () => showMap(basemaps.find(base => base.name === select.value));
+        select.addEventListener("change", () => {
+          sessionStorage.setItem(storageKey, select.value);
+          change();
+        });
+        label.append(select);
+        host.replaceChildren(label, mapHost);
+        change();
+      }
     } catch (error) {
       console.warn("WonderShift View: Map Card", error);
       host.textContent = "Map Card se nepodařilo načíst.";
@@ -347,33 +387,11 @@ class WonderShiftViewCard extends HTMLElement {
       if (!series?.length) continue;
       const max = series.reduce((peak, point) => Math.max(peak, point[1]), 0);
       this.element(panel, "strong", `${label} · max. ${this.display(max, unit)}`);
-      const canvas = this.element(panel, "canvas");
-      canvas.setAttribute("aria-label", `Graf · ${label}`);
-      canvas.width = 800;
-      canvas.height = 150;
-      const ctx = canvas.getContext("2d");
-      const css = getComputedStyle(this);
-      ctx.strokeStyle = css.getPropertyValue("--primary-color").trim() || "#1596bc";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const duration = Math.max(1, summary.duration_s || series.at(-1)[0]);
-      series.forEach(([seconds, value], index) => {
-        const x = 6 + seconds / duration * 788;
-        const y = 138 - value / Math.max(1, max) * 126;
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-        if (series.length === 1) ctx.lineTo(x + 2, y);
-      });
-      ctx.stroke();
-      ctx.fillStyle = css.getPropertyValue("--primary-text-color").trim() || "#333";
-      ctx.font = "11px sans-serif";
-      ctx.fillText("0 min", 6, 149);
-      ctx.textAlign = "right";
-      ctx.fillText(`${Math.round(duration / 60)} min`, 794, 149);
+      const duration = Math.max(1, summary.duration_s || 0, series.at(-1)[0]);
+      this.lineChart(panel, [series], label, "min", unit, duration, 0, Math.max(1, max), 60);
     }
   }
 
-  // Osa X je vzdálenost po trase. Mezery v GPX vykreslujeme jako oddělené čáry.
   elevationChart(panel, segments, distanceKm) {
     let low = Infinity;
     let high = -Infinity;
@@ -385,33 +403,65 @@ class WonderShiftViewCard extends HTMLElement {
         end = Math.max(end, km);
       }
     }
-    this.element(panel, "strong", `Nadmořská výška · ${this.display(low, "m")} až ${this.display(high, "m")}`);
-    const canvas = this.element(panel, "canvas");
-    canvas.setAttribute("aria-label", "Graf nadmořské výšky podle vzdálenosti");
-    canvas.width = 800;
-    canvas.height = 150;
-    const ctx = canvas.getContext("2d");
-    const css = getComputedStyle(this);
-    const total = Math.max(distanceKm || 0, end);
-    const range = high - low;
-    ctx.strokeStyle = css.getPropertyValue("--primary-color").trim() || "#1596bc";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (const segment of segments) {
-      segment.forEach(([km, height], index) => {
-        const x = total > 0 ? 6 + km / total * 786 : 6;
-        const y = range > 0 ? 130 - (height - low) / range * 118 : 71;
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-        if (segment.length === 1) ctx.lineTo(x + 3, y);
-      });
+    if (!Number.isFinite(low)) return;
+    const label = "Nadmořská výška";
+    this.element(panel, "strong", `${label} · ${this.display(low, "m")} až ${this.display(high, "m")}`);
+    const padding = low === high ? 1 : 0;
+    this.lineChart(panel, segments, label, "km", "m", Math.max(0.001, distanceKm || 0, end),
+      low - padding, high + padding);
+  }
+
+  lineChart(panel, segments, label, xUnit, yUnit, end, low, high, xDivisor = 1) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `${label} (${yUnit}), vodorovná osa ${xUnit}`);
+    svg.style.cssText = "display:block;width:100%;height:190px;margin-bottom:12px";
+    panel.append(svg);
+    const plot = document.createElementNS(svg.namespaceURI, "svg");
+    plot.setAttribute("x", "64");
+    plot.setAttribute("y", "12");
+    plot.style.width = "calc(100% - 82px)";
+    plot.setAttribute("height", "140");
+    plot.setAttribute("viewBox", "0 0 1000 140");
+    plot.setAttribute("preserveAspectRatio", "none");
+    svg.append(plot);
+    const node = (parent, tag, attributes, content) => {
+      const child = document.createElementNS(svg.namespaceURI, tag);
+      for (const [key, value] of Object.entries(attributes)) child.setAttribute(key, value);
+      if (content !== undefined) child.textContent = content;
+      parent.append(child);
+      return child;
+    };
+    const format = new Intl.NumberFormat("cs", {maximumFractionDigits: 2});
+    for (let tick = 0; tick <= 4; tick++) {
+      const fraction = tick / 4;
+      const y = 140 * fraction;
+      node(plot, "line", {x1: 0, x2: 1000, y1: y, y2: y,
+        stroke: "var(--divider-color, #c4c9cc)", "vector-effect": "non-scaling-stroke"});
+      node(svg, "text", {x: 59, y: y + 16, "text-anchor": "end", fill: "currentColor", "font-size": 11},
+        `${format.format(high - fraction * (high - low))} ${yUnit}`);
     }
-    ctx.stroke();
-    ctx.fillStyle = css.getPropertyValue("--primary-text-color").trim() || "#333";
-    ctx.font = "11px sans-serif";
-    ctx.fillText("0 km", 6, 149);
-    ctx.textAlign = "right";
-    ctx.fillText(this.display(total, "km"), 794, 149);
+    node(plot, "path", {d: "M0 0V140H1000", fill: "none", stroke: "currentColor",
+      "vector-effect": "non-scaling-stroke"});
+    for (const [x, anchor, value] of [[64, "start", 0], ["50%", "middle", end / 2], ["100%", "end", end]]) {
+      node(svg, "text", {x, y: 173, dx: anchor === "end" ? -18 : anchor === "middle" ? 23 : 0,
+        "text-anchor": anchor, fill: "currentColor", "font-size": 11},
+      `${format.format(value / xDivisor)} ${xUnit}`);
+    }
+    for (const segment of segments) {
+      const vertices = segment.map(([x, y]) => [
+        (1000 * x / end).toFixed(2), (140 * (high - y) / (high - low)).toFixed(2),
+      ]);
+      if (vertices.length === 1) {
+        node(plot, "line", {x1: vertices[0][0], x2: vertices[0][0], y1: vertices[0][1], y2: vertices[0][1],
+          stroke: "var(--primary-color, #1596bc)", "stroke-linecap": "round", "stroke-width": 4,
+          "vector-effect": "non-scaling-stroke"});
+      } else if (vertices.length) {
+        node(plot, "polyline", {points: vertices.map(vertex => vertex.join(",")).join(" "),
+          fill: "none", stroke: "var(--primary-color, #1596bc)", "stroke-width": 1.6,
+          "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke"});
+      }
+    }
   }
 
   static getStubConfig() { return {mode: "book"}; }
