@@ -24,12 +24,13 @@ async def async_setup(hass, config):
     frontend = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js")
+        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js")
     ])
     integration = await async_get_integration(hass, DOMAIN)
     version = integration.manifest["version"]
     add_extra_js_url(hass, f"/wondershift-view/wondershift-view-card.js?v={version}")
     websocket_api.async_register_command(hass, async_routes)
+    websocket_api.async_register_command(hass, async_edit_ride)
     return True
 
 
@@ -47,6 +48,51 @@ async def async_routes(hass, connection, msg):
     archive = entries[0].runtime_data.archive
     routes = await hass.async_add_executor_job(archive.routes, msg["ride_ids"])
     connection.send_result(msg["id"], routes)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "wondershift_view/edit_ride",
+    vol.Required("action"): vol.In(("tracks", "preview", "save", "split", "undo")),
+    vol.Optional("ride", default=""): str,
+    vol.Optional("name", default=""): vol.All(str, vol.Length(max=200)),
+    vol.Optional("edit_id", default=""): str,
+    vol.Optional("parts", default=list): vol.All(
+        [{vol.Required("ride"): str, vol.Required("segment"): int,
+          vol.Required("start"): int, vol.Required("end"): int}], vol.Length(max=500)),
+})
+@websocket_api.async_response
+async def async_edit_ride(hass, connection, msg):
+    entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
+               if getattr(entry, "runtime_data", None) is not None]
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "Archiv není načtený.")
+        return
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Úpravy vyžadují správce Home Assistantu.")
+        return
+    runtime = entries[0].runtime_data
+    archive = runtime.archive
+    action = msg["action"]
+    execute = hass.async_add_executor_job
+    async with runtime.lock:
+        try:
+            if action == "tracks":
+                result = await execute(archive.editor_tracks, msg["ride"])
+            elif action == "preview":
+                result = await execute(archive.compose, msg["parts"])
+            else:
+                if action == "undo":
+                    await execute(archive.undo_edit, msg["edit_id"])
+                else:
+                    await execute(archive.save_edit, msg["name"], msg["parts"], action == "split")
+                rides = await execute(archive.list)
+                runtime.catalog.update(rides, None)
+                result = True
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            connection.send_error(msg["id"], "edit_failed", str(exc) if isinstance(exc, ValueError)
+                                  else "Úpravu nelze načíst nebo uložit na NAS.")
+            return
+    connection.send_result(msg["id"], result)
 
 
 class ArchiveRuntime:

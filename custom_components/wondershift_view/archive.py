@@ -3,6 +3,9 @@ from contextlib import closing
 from datetime import datetime
 from functools import lru_cache
 import json
+import os
+from tempfile import NamedTemporaryFile
+from uuid import uuid4
 from math import asin, cos, isfinite, radians, sin, sqrt
 from pathlib import Path
 import re
@@ -73,7 +76,7 @@ def feature(kind, coordinates, **properties):
             "properties": {"kind": kind, **properties}}
 
 
-def read_ride(path, zone, detail=False, geometry_only=False):
+def read_ride(path, zone, detail=False, geometry_only=False, data=None):
     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
     segments, samples, elevation = [], [], []
     elevation_km = 0.0
@@ -97,8 +100,9 @@ def read_ride(path, zone, detail=False, geometry_only=False):
         observe("elevation", height, coord)
         return profile
     if path.suffix.lower() == ".geojson":
-        with path.open(encoding="utf-8-sig") as source:
-            data = json.load(source)
+        if data is None:
+            with path.open(encoding="utf-8-sig") as source:
+                data = json.load(source)
         if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
             raise ValueError("Neplatná kolekce GeoJSON")
         profile, previous = [], None
@@ -107,6 +111,10 @@ def read_ride(path, zone, detail=False, geometry_only=False):
             props = item.get("properties") or {}
             coords = geom.get("coordinates")
             if geom.get("type") in ("LineString", "MultiLineString"):
+                if props.get("edit_segment"):
+                    if profile:
+                        elevation.append(profile)
+                    profile, previous = [], None
                 for line in ([coords] if geom["type"] == "LineString" else coords):
                     segments.append([p for coord in line if (p := point(coord))])
             elif props.get("kind") == "sample" or geom.get("type") == "Point":
@@ -284,6 +292,17 @@ class Archive:
     def list(self):
         with self.connect() as db:
             rides = [{"id": key, **json.loads(summary)} for key, summary in db.execute("SELECT id,summary FROM rides")]
+        edits = self.read_edits()
+        hidden = set()
+        for edit in edits.values():
+            outputs = edit["outputs"]
+            sources = {part["ride"] for output in outputs for part in output["parts"]}
+            if not sources <= {ride["id"] for ride in rides}:
+                continue
+            hidden.update(sources)
+            rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
+                          **output["summary"]} for output in outputs)
+        rides = [ride for ride in rides if ride["id"] not in hidden]
         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
                       if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
 
@@ -298,7 +317,118 @@ class Archive:
         return path
 
     def detail(self, key):
+        if key.startswith("edit-"):
+            for edit in self.read_edits().values():
+                for output in edit["outputs"]:
+                    if output["id"] == key:
+                        detail = self.compose(output["parts"])
+                        detail.update(edit_id=edit["id"], name=output["name"])
+                        return detail
+            raise ValueError("Upravená jízda nebyla nalezena.")
         return read_ride(self.ride_path(key), self.zone, detail=True)
+
+    def read_edits(self):
+        path = self.root / "wondershift-edits.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        if data.get("version") != 1 or not isinstance(data.get("edits"), dict):
+            raise ValueError("Neznámý formát úprav jízd.")
+        return data["edits"]
+
+    def write_edits(self, edits):
+        """Atomická výměna souboru ve stejné složce. Zdrojové trasy se neotevírají pro zápis."""
+        temporary = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.root,
+                                    prefix=".wondershift-edits-", delete=False) as target:
+                temporary = Path(target.name)
+                json.dump({"version": 1, "edits": edits}, target, ensure_ascii=False, indent=2, allow_nan=False)
+                target.flush()
+                os.fsync(target.fileno())
+            temporary.replace(self.root / "wondershift-edits.json")
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def editor_tracks(self, key):
+        return read_ride(self.ride_path(key), self.zone, geometry_only=True)
+
+    def compose(self, parts):
+        features = []
+        sources = {}
+        for part in parts:
+            key, segment, start, end = (part[k] for k in ("ride", "segment", "start", "end"))
+            if key not in sources:
+                source = read_ride(self.ride_path(key), self.zone, detail=True)
+                points = {}
+                for lon, lat, time, can, gps, height in source["route_points"]:
+                    points.setdefault((lon, lat), (time, can, gps, height))
+                sources[key] = (self.editor_tracks(key), points)
+            lines, samples = sources[key]
+            if not 0 <= segment < len(lines) or not 0 <= start < end < len(lines[segment]):
+                raise ValueError("Neplatný rozsah bodů trasy.")
+            line = lines[segment][start:end + 1]
+            features.append(feature("track", line, edit_segment=True))
+            for lon, lat in line:
+                time, can, gps, height = samples.get((lon, lat), (None, None, None, None))
+                coords = [lon, lat] if height is None else [lon, lat, height]
+                features.append(feature("sample", coords, time=time, moto={"SPEED_KMH": can},
+                                        gps={"gps_speed_mps": gps / 3.6 if gps is not None else None}))
+        return read_ride(Path("uprava.geojson"), self.zone, detail=True,
+                         data={"type": "FeatureCollection", "features": features})
+
+    def save_edit(self, name, parts, split=False):
+        if not parts or not name.strip():
+            raise ValueError("Zadej název a alespoň jeden úsek.")
+        edits = self.read_edits()
+        sources = {part["ride"] for part in parts}
+        used = {part["ride"] for edit in edits.values() for output in edit["outputs"] for part in output["parts"]}
+        if sources & used:
+            raise ValueError("Zdrojová jízda už je součástí jiné úpravy. Nejdřív ji vrať.")
+        if split and (len(sources) != 1 or len(parts) != 1):
+            raise ValueError("Při rozdělení vyber jeden úsek jedné jízdy.")
+        outputs = [(name.strip(), parts)]
+        for key in sorted(sources):
+            rest = []
+            for segment, line in enumerate(self.editor_tracks(key)):
+                selected = sorted((p for p in parts if p["ride"] == key and p["segment"] == segment),
+                                  key=lambda p: p["start"])
+                cursor = 0
+                for part in selected:
+                    if part["start"] < cursor:
+                        raise ValueError("Vybrané úseky se překrývají.")
+                    if part["start"] > cursor:
+                        rest.append({"ride": key, "segment": segment, "start": cursor, "end": part["start"]})
+                    cursor = part["end"]
+                if cursor < len(line) - 1:
+                    rest.append({"ride": key, "segment": segment, "start": cursor, "end": len(line) - 1})
+            if rest:
+                if split:
+                    before = [item for item in rest if (item["segment"], item["end"]) <= (parts[0]["segment"], parts[0]["start"])]
+                    after = [item for item in rest if item not in before]
+                    outputs = [(f"{name.strip()} – 1", before + parts),
+                               (f"{name.strip()} – 2", after)] if after else []
+                    if not outputs:
+                        raise ValueError("Zvol bod před koncem jízdy.")
+                else:
+                    outputs.append((f"{key.split('/')[-1]} – zbývající úseky", rest))
+        edit_id = uuid4().hex
+        edits[edit_id] = {"id": edit_id, "outputs": [
+            {"id": f"edit-{edit_id}-{i}", "name": label, "parts": section,
+             "summary": self.compose(section)["summary"]}
+            for i, (label, section) in enumerate(outputs)
+        ]}
+        self.write_edits(edits)
+        return edit_id
+
+    def undo_edit(self, edit_id):
+        edits = self.read_edits()
+        if edit_id not in edits:
+            raise ValueError("Úprava už neexistuje.")
+        del edits[edit_id]
+        self.write_edits(edits)
 
     def routes(self, keys):
         """Vrátí pouze zjednodušené souřadnice jízd pro mapu knihy."""
@@ -307,6 +437,10 @@ class Archive:
         budget = max(8, min(200, 12000 // max(1, len(keys))))
         for key in keys:
             try:
+                if key.startswith("edit-"):
+                    routes[key] = [item["geometry"]["coordinates"] for item in self.detail(key)["map_geojson"]["features"]
+                                   if item["properties"]["kind"] == "track"]
+                    continue
                 path = self.ride_path(key)
                 stat = path.stat()
                 routes[key] = overview_tracks(path, stat.st_size, stat.st_mtime_ns, budget)

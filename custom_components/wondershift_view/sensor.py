@@ -30,7 +30,7 @@ class SelectedSensor(SensorEntity):
     _attr_name = "WonderShift View vybraná jízda"
     _attr_unique_id = "wondershift_view_selected"
     _attr_should_poll = False
-    _unrecorded_attributes = frozenset({"map_geojson", "charts"})
+    _unrecorded_attributes = frozenset({"map_geojson", "charts", "route_points"})
 
     def __init__(self):
         self.entity_id = "sensor.wondershift_view_vybrana_jizda"
