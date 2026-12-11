@@ -1,4 +1,4 @@
-# WonderShift View 0.1.23
+# WonderShift View 0.1.25
 
 Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
@@ -15,7 +15,7 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.23`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.25`.
 
 ## Archiv a mapa
 
@@ -50,3 +50,24 @@ Po zadání `map_card.mapy_api_key` nabízí karta jeden aktivní podklad z nab�
 Kniha jízd nabízí pod mapou rozsahy data, vzdálenosti, doby a maximální rychlosti (CAN, jinak GPS). Zaškrtnutím u jízdy lze měnit zobrazení na mapě bez změny seznamu. „Na mapu vše z filtru“ průběžně zobrazuje filtrované jízdy.
 
 Detail jízdy zobrazí popisek při najetí na běžný bod trasy a při klepnutí na mobilu, podle dostupnosti s časem, rychlostí a výškou.
+
+### Export jízdy
+
+V detailu jízdy s trasou jsou tlačítka GPX, GeoJSON a JPG. GPX a GeoJSON
+vytvářejí nový soubor ze zobrazených dat a zachovají oddělené segmenty.
+JPG zachytí výřez mapy, zapnuté značky, délku a označení podkladu.
+Pokud se podklad do obrázku nepodaří načíst, zkusí se OpenStreetMap
+a poté neutrální pozadí s trasou.
+
+### Editor jízd
+
+Správce HA otevře v Knize jízd **Upravit jízdy**. Přidá celé zdrojové jízdy
+nebo rozsahy očíslovaných bodů jednotlivých segmentů, seřadí úseky a zvolí
+**Náhled** či **Uložit jako upravenou jízdu**. V detailu původní jízdy je také
+**Rozdělit jízdu**, kde vybere segment a bod řezu.
+
+Úpravy jsou v souboru `wondershift-edits.json` v kořeni archivu. HA potřebuje
+právo zápisu do této složky. GPX a GeoJSON zdrojů zůstávají beze změny.
+Použité úseky se v přehledu zobrazují v upravené jízdě a nepoužité v položce
+se zbývajícími úseky. Přes detail upravené jízdy lze stáhnout GPX, GeoJSON
+nebo JPG a tlačítkem **Vrátit úpravu** obnovit zdrojové jízdy v přehledu.
