@@ -18,7 +18,7 @@ WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assist
 
 ## Instalace do Home Assistantu
 
-1. V **Nastavení → Systém → Úložiště** přidej síťové úložiště jako **Média**, se SMB sdílením `WonderWheel` a názvem `wonderwheel`. Pokud už je sdílení připojené, použij jeho stávající cestu. Očekávaná cesta ke složce jízd je `/media/wondershift/rides`. Přihlášení k SMB řeší Home Assistant.
+1. V **Nastavení → Systém → Úložiště** přidej síťové úložiště jako **Média**, se SMB sdílením `wondershift` a názvem `wondershift`. Pokud už je sdílení připojené, použij jeho stávající cestu. Očekávaná cesta ke složce jízd je `/media/wondershift/rides`. Přihlášení k SMB řeší Home Assistant.
 2. Zkopíruj `custom_components/wondershift_view/` do `homeassistant/custom_components/` vedle stávajících integrací. Výsledkem je `homeassistant/custom_components/wondershift_view/manifest.json`. V kontejneru HA jde o `/config/custom_components/wondershift_view/`.
 3. Restartuj Home Assistant. V **Nastavení → Zařízení a služby → Přidat integraci** vyhledej **WonderShift View** a zadej cestu k archivu.
 4. Z HACS nainstaluj [Map Card od nathan-gs](https://github.com/nathan-gs/ha-map-card). HACS zde spravuje samotnou mapovou kartu.
