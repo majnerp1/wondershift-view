@@ -1,4 +1,4 @@
-"""Ruční načtení jízd přidaných na NAS mimo WonderWheel."""
+"""Ruční načtení jízd přidaných na NAS mimo WonderShift."""
 from homeassistant.components.button import ButtonEntity
 
 

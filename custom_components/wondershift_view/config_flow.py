@@ -20,5 +20,5 @@ class ArchiveConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["archive_path"] = "invalid_path"
         return self.async_show_form(
             step_id="user", errors=errors,
-            data_schema=vol.Schema({vol.Required("archive_path", default="/media/wonderwheel/rides"): str}),
+            data_schema=vol.Schema({vol.Required("archive_path", default="/media/wondershift/rides"): str}),
         )

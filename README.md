@@ -2,11 +2,11 @@
 
 Přidej repozitář https://github.com/majnerp1/wondershift-view přes Nastavení → Marketplace → Přidat z odkazu a nainstaluj integraci. Po restartu HA přidej WonderShift View v Zařízení a služby. Cesta k archivu je /media/wondershift/rides. Pro vlastní kartu a logo pokračuj krokem 5 níže.
 
-## Sestavení balíčku 0.1.4
+## Sestavení balíčku 0.1.6
 
 Instaluj vnitřní složku `custom_components/wondershift_view` podle návodu níže.
 
-## WonderShift View 0.1.4
+## WonderShift View 0.1.6
 
 # WonderShift View 0.1.1
 
@@ -22,7 +22,7 @@ WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assist
 2. Zkopíruj `custom_components/wondershift_view/` do `homeassistant/custom_components/` vedle stávajících integrací. Výsledkem je `homeassistant/custom_components/wondershift_view/manifest.json`. V kontejneru HA jde o `/config/custom_components/wondershift_view/`.
 3. Restartuj Home Assistant. V **Nastavení → Zařízení a služby → Přidat integraci** vyhledej **WonderShift View** a zadej cestu k archivu.
 4. Z HACS nainstaluj [Map Card od nathan-gs](https://github.com/nathan-gs/ha-map-card). HACS zde spravuje samotnou mapovou kartu.
-5. Soubory `frontend/wondershift-view-card.js` a `frontend/wondershift-logo.png` zkopíruj do `homeassistant/www/`. Pokud složku `www` zakládáš nově, restartuj HA. V **Nastavení → Dashboardy → ⋮ → Zdroje** přidej `/local/wondershift-view-card.js` jako modul JavaScriptu. Nabídka zdrojů může vyžadovat pokročilý režim v uživatelském profilu.
+5. Soubory `frontend/wondershift-view-card.js` a `frontend/wondershift-logo.png` zkopíruj do `homeassistant/www/wondershift-view/`. Pokud složku `www` zakládáš nově, restartuj HA. V **Nastavení → Dashboardy → ⋮ → Zdroje** přidej `/local/wondershift-view/wondershift-view-card.js` jako modul JavaScriptu. Nabídka zdrojů může vyžadovat pokročilý režim v uživatelském profilu.
 6. V **Nastavení → Dashboardy** vytvoř prázdný dashboard **WonderShift View** s URL `wondershift-view`. Otevři jej, zapni úpravy a v nabídce **⋮ → Editor nezpracované konfigurace** vlož obsah `dashboard.yaml`. Ulož a obnov stránku. Pokud zvolíš jiné URL dashboardu, uprav obě navigační cesty v YAML.
 7. V knize jízd vyber řádek. Analýza zobrazí dostupná data a návrat zachová filtr i pozici v seznamu. Pokud jsi entity v HA přejmenoval, uprav jejich ID v YAML. Karta přijímá volitelná pole `catalog`, `selected` a `refresh`.
 

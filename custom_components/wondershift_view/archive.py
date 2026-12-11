@@ -1,4 +1,4 @@
-"""Čte export WonderWheel a ukládá souhrny do obnovitelného SQLite indexu."""
+"""Čte export WonderShift a ukládá souhrny do obnovitelného SQLite indexu."""
 from contextlib import closing
 from datetime import datetime
 import json

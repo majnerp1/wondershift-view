@@ -27,7 +27,7 @@ class ArchiveRuntime:
                 rides, errors = await self.hass.async_add_executor_job(self.archive.scan)
                 status = f"Přeskočené soubory: {errors}" if errors else None
             except (OSError, ValueError) as exc:
-                LOGGER.warning("Archiv WonderWheel nelze obnovit: %s", exc)
+                LOGGER.warning("Archiv WonderShift nelze obnovit: %s", exc)
                 rides = await self.hass.async_add_executor_job(self.archive.list)
                 status = "Archiv na NASu je nedostupný."
             self.catalog.update(rides, status)

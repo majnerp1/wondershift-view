@@ -8,7 +8,7 @@ class WonderShiftViewCard extends HTMLElement {
       <style>
         .body { padding: 16px; display: grid; gap: 12px; }
         .brand { display: flex; align-items: center; gap: 12px; padding: 16px 16px 0; font-size: 20px; }
-        .brand-logo { width: 44px; height: 44px; border-radius: 10px; background: url("/local/wondershift-logo.png") right center / 200% 100% no-repeat; }
+        .brand-logo { width: 44px; height: 44px; border-radius: 10px; background: url("/local/wondershift-view/wondershift-logo.png") right center / 200% 100% no-repeat; }
         .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         button, select, input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
           border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; }
@@ -18,7 +18,7 @@ class WonderShiftViewCard extends HTMLElement {
         canvas { width: 100%; height: 150px; display: block; }
       </style><ha-card><div class="brand"><span class="brand-logo" aria-hidden="true"></span><strong>WonderShift View</strong></div><div class="body"></div></ha-card>`;
     this.body = this.shadowRoot.querySelector(".body");
-    this.filter = JSON.parse(sessionStorage.getItem("wonderwheel-period") || "null")
+    this.filter = JSON.parse(sessionStorage.getItem("wondershift-period") || "null")
       || {period: "all", date: this.dateKey(new Date())};
   }
 
@@ -59,7 +59,7 @@ class WonderShiftViewCard extends HTMLElement {
   }
 
   render() {
-    const scroll = this.body.querySelector(".rides")?.scrollTop ?? Number(sessionStorage.getItem("wonderwheel-scroll") || 0);
+    const scroll = this.body.querySelector(".rides")?.scrollTop ?? Number(sessionStorage.getItem("wondershift-scroll") || 0);
     this.body.replaceChildren();
     if (this.config.mode === "detail") this.detail();
     else this.catalog(scroll);
@@ -81,8 +81,8 @@ class WonderShiftViewCard extends HTMLElement {
     date.setAttribute("aria-label", "Datum v období");
     const update = () => {
       this.filter = {period: select.value, date: date.value || this.dateKey(new Date())};
-      sessionStorage.setItem("wonderwheel-period", JSON.stringify(this.filter));
-      sessionStorage.removeItem("wonderwheel-scroll");
+      sessionStorage.setItem("wondershift-period", JSON.stringify(this.filter));
+      sessionStorage.removeItem("wondershift-scroll");
       this.body.querySelector(".rides").scrollTop = 0;
       this.render();
     };
@@ -110,7 +110,7 @@ class WonderShiftViewCard extends HTMLElement {
     for (const ride of rides) {
       const label = ride.start_at ? new Date(ride.start_at).toLocaleString("cs-CZ") : ride.id;
       this.element(list, "button", `${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`).onclick = async () => {
-        sessionStorage.setItem("wonderwheel-scroll", String(list.scrollTop));
+        sessionStorage.setItem("wondershift-scroll", String(list.scrollTop));
         list.inert = true;
         status.hidden = false;
         status.textContent = "Načítám jízdu ze Synology…";
