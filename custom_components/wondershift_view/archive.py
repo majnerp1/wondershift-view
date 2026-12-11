@@ -1,6 +1,7 @@
 """Čte export WonderShift a ukládá souhrny do obnovitelného SQLite indexu."""
 from contextlib import closing
 from datetime import datetime
+from functools import lru_cache
 import json
 from math import asin, cos, isfinite, radians, sin, sqrt
 from pathlib import Path
@@ -43,14 +44,34 @@ def feature(kind, coordinates, **properties):
             "properties": {"kind": kind, **properties}}
 
 
-def read_ride(path, zone, detail=False):
+def read_ride(path, zone, detail=False, geometry_only=False):
     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
-    segments, samples = [], []
+    segments, samples, elevation = [], [], []
+    elevation_km = 0.0
+    extrema = {}
+
+    def observe(kind, value, coord):
+        if not detail or value is None or coord is None:
+            return
+        for prefix, compare in (("min", min), ("max", max)):
+            key = f"{prefix}_{kind}"
+            if key not in extrema or compare(extrema[key][0], value) != extrema[key][0]:
+                extrema[key] = (value, coord)
+
+    def add_height(profile, coord, height):
+        if height is None:
+            if profile:
+                elevation.append(profile)
+            return []
+        profile.append([round(elevation_km, 5), height])
+        observe("elevation", height, coord)
+        return profile
     if path.suffix.lower() == ".geojson":
         with path.open(encoding="utf-8-sig") as source:
             data = json.load(source)
         if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
             raise ValueError("Neplatná kolekce GeoJSON")
+        profile, previous = [], None
         for item in data["features"]:
             geom = item.get("geometry") or {}
             props = item.get("properties") or {}
@@ -59,22 +80,52 @@ def read_ride(path, zone, detail=False):
                 for line in ([coords] if geom["type"] == "LineString" else coords):
                     segments.append([p for coord in line if (p := point(coord))])
             elif props.get("kind") == "sample" or geom.get("type") == "Point":
-                samples.append((timestamp(props.get("time")), point(coords), props))
+                coord = point(coords)
+                samples.append((timestamp(props.get("time")), coord, props))
+                if detail and coord:
+                    if previous is not None:
+                        elevation_km += distance(previous, coord)
+                    height = number(coords[2]) if len(coords) > 2 else None
+                    profile = add_height(profile, coord, height)
+                    previous = coord
+        if profile:
+            elevation.append(profile)
     else:
         root = ElementTree.parse(path).getroot()
         if root.tag.split("}")[-1] != "gpx":
             raise ValueError("Neplatný soubor GPX")
         for segment in root.findall(".//{*}trkseg"):
-            line = []
+            line, profile = [], []
+            previous_time = None
             for node in segment.findall("{*}trkpt"):
                 coord = point([float(node.attrib["lon"]), float(node.attrib["lat"])])
                 if coord:
+                    if detail:
+                        if line:
+                            elevation_km += distance(line[-1], coord)
+                        try:
+                            height = number(float(node.findtext("{*}ele", "")))
+                        except ValueError:
+                            height = None
+                        profile = add_height(profile, coord, height)
+                    if not geometry_only:
+                        time = timestamp(node.findtext("{*}time"))
+                        speed = None
+                        if time and previous_time and line:
+                            seconds = (time - previous_time).total_seconds()
+                            if seconds > 0:
+                                speed = distance(line[-1], coord) * 1000 / seconds
+                        samples.append((time, coord, {"gps": {"gps_speed_mps": speed}}))
+                        previous_time = time
                     line.append(coord)
-                    samples.append((timestamp(node.findtext("{*}time")), coord, {}))
             segments.append(line)
+            if profile:
+                elevation.append(profile)
     if not any(segments):
         segments = [[coord for _, coord, _ in samples if coord]]
     segments = [line for line in segments if line]
+    if geometry_only:
+        return segments
     times = [time for time, _, _ in samples if time]
     fallback = re.match(r"^\d{8}-\d{6}", path.name)
     start = min(times) if times else (
@@ -97,6 +148,8 @@ def read_ride(path, zone, detail=False):
             gps_speeds.append(speed_gps)
         if not detail:
             continue
+        observe("speed_can", speed, coord)
+        observe("speed_gps", speed_gps, coord)
         for key, val in zip(charts, (speed, speed_gps, rpm)):
             if time and val is not None:
                 charts[key].append([(time-start).total_seconds(), val])
@@ -132,6 +185,14 @@ def read_ride(path, zone, detail=False):
                         feature("finish", segments[-1][-1], Název="Cíl")])
     if lean:
         markers.append(feature("max_lean", lean[1], Název="Největší náklon", Úhel_deg=lean[0]))
+    labels = {"speed_gps": ("rychlost GPS", "km/h"), "speed_can": ("rychlost CAN", "km/h"),
+              "elevation": ("nadmořská výška", "m")}
+    for key, (value, coord) in extrema.items():
+        prefix, kind = key.split("_", 1)
+        label, unit = labels[kind]
+        markers.append(feature(key, coord, Název=f"{prefix.title()}. {label}",
+                               Hodnota=f"{value:.1f} {unit}"))
+    charts["elevation"] = elevation
     tracks = [feature("track", line) for line in segments if len(line) >= 2]
     return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers},
             "charts": charts}
@@ -190,7 +251,7 @@ class Archive:
         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
                       if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
 
-    def detail(self, key):
+    def ride_path(self, key):
         with self.connect() as db:
             row = db.execute("SELECT path FROM rides WHERE id = ?", (key,)).fetchone()
         if row is None:
@@ -198,4 +259,40 @@ class Archive:
         path = (self.root / row[0]).resolve(strict=True)
         if not path.is_relative_to(self.root.resolve()):
             raise ValueError("Soubor je mimo archiv.")
-        return read_ride(path, self.zone, detail=True)
+        return path
+
+    def detail(self, key):
+        return read_ride(self.ride_path(key), self.zone, detail=True)
+
+    def routes(self, keys):
+        """Vrátí pouze zjednodušené souřadnice jízd pro mapu knihy."""
+        routes = {}
+        keys = dict.fromkeys(keys)
+        budget = max(8, min(200, 12000 // max(1, len(keys))))
+        for key in keys:
+            try:
+                path = self.ride_path(key)
+                stat = path.stat()
+                routes[key] = overview_tracks(path, stat.st_size, stat.st_mtime_ns, budget)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
+                continue
+        return routes
+
+
+@lru_cache(maxsize=512)
+def overview_tracks(path, size, mtime, budget):
+    """Velikost a čas změny souboru tvoří klíč mezipaměti."""
+    lines = read_ride(path, None, geometry_only=True)
+    tracks = []
+    total = sum(map(len, lines))
+    for line in lines:
+        limit = max(6, budget * len(line) // max(1, total))
+        if len(line) > limit:
+            indices = {round(i * (len(line) - 1) / (limit - 5))
+                       for i in range(limit - 4)}
+            for axis in (0, 1):
+                indices.add(min(range(len(line)), key=lambda i: line[i][axis]))
+                indices.add(max(range(len(line)), key=lambda i: line[i][axis]))
+            line = [line[i] for i in sorted(indices)]
+        tracks.append(line)
+    return tracks

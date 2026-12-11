@@ -4,7 +4,11 @@ import logging
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from homeassistant.loader import async_get_integration
+
 from homeassistant.components import mqtt
+from homeassistant.components import websocket_api
+from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
@@ -20,9 +24,29 @@ async def async_setup(hass, config):
     frontend = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
-        for name in ("wondershift-view-card.js", "wondershift-logo.png")
+        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js")
     ])
+    integration = await async_get_integration(hass, DOMAIN)
+    version = integration.manifest["version"]
+    add_extra_js_url(hass, f"/wondershift-view/wondershift-view-card.js?v={version}")
+    websocket_api.async_register_command(hass, async_routes)
     return True
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "wondershift_view/routes",
+    vol.Required("ride_ids"): [str],
+})
+@websocket_api.async_response
+async def async_routes(hass, connection, msg):
+    entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
+               if getattr(entry, "runtime_data", None) is not None]
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "Archiv není načtený.")
+        return
+    archive = entries[0].runtime_data.archive
+    routes = await hass.async_add_executor_job(archive.routes, msg["ride_ids"])
+    connection.send_result(msg["id"], routes)
 
 
 class ArchiveRuntime:

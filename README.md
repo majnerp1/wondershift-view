@@ -1,4 +1,4 @@
-# WonderShift View 0.1.9
+# WonderShift View 0.1.12
 
 Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
@@ -7,15 +7,15 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. Připoj SMB úložiště jako **Média** v **Nastavení → Systém → Úložiště**. Pokud připojuješ přímo složku jízd jako `WonderShift`, cesta je `/media/WonderShift`. Pokud připojíš celé sdílení pod názvem `wondershift`, použij `/media/wondershift/rides`.
 2. V **Nastavení → Marketplace → Přidat z odkazu** přidej `https://github.com/majnerp1/wondershift-view` a nainstaluj integraci. Pro ruční instalaci zkopíruj celou složku `custom_components/wondershift_view/` vedle ostatních integrací.
 3. Restartuj Home Assistant. V **Nastavení → Zařízení a služby → Přidat integraci** vyber **WonderShift View** a zadej skutečnou cestu k archivu.
-4. V **Nastavení → Dashboardy → ⋮ → Zdroje** přidej `/wondershift-view/wondershift-view-card.js` jako **JavaScriptový modul**. Pro zobrazení trasy nainstaluj také [Map Card](https://github.com/nathan-gs/ha-map-card).
+4. Po načtení integrace obnov dashboard. Karta se načte automaticky a v nabídce **Přidat kartu** ji najdeš pod názvem **WonderShift View**. Vyber zobrazení **Kniha jízd** nebo **Analýza**.
 5. Pro ukázkový dashboard vytvoř dashboard s URL `wondershift-view` a vlož `dashboard.yaml` do **Editoru nezpracované konfigurace**. Při jiné URL uprav cesty mezi knihou jízd a analýzou.
 
 ## Aktualizace
 
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
-2. Při přechodu z 0.1.8 nebo starší jednou přepiš stávající zdroj `/local/wondershift-view/wondershift-view-card.js` na `/wondershift-view/wondershift-view-card.js`. Použij jediný zdroj pro tuto kartu.
-3. Obnov stránku dashboardu. Při dalších verzích zůstává adresa stejná. Statické soubory se poskytují bez dlouhodobé mezipaměti.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.9`.
+2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
+3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.12`.
 
 ## Archiv a mapa
 
@@ -27,7 +27,12 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 
 Kniha jízd zobrazuje kilometry za jednotlivé dny týdne nebo měsíce a za jednotlivé měsíce roku.
 
-## TODO
+Analýza zobrazuje výškový profil GPX podle vzdálenosti, pokud body obsahují nadmořskou výšku. Z časů bodů GPX se počítá začátek a délka jízdy.
 
-- Automaticky přizpůsobit výřez mapy celé vybrané trase.
-- Doladit přechod mezi knihou jízd a analýzou.
+## Mapy
+
+- Nad seznamem jízd je mapa filtrovaného období. Výřez se přizpůsobí všem trasám. Trasa má stejnou barvu jako puntík u jízdy v seznamu.
+- Pro přehled se přenáší zjednodušené souřadnice. Původní záznam se načte až při otevření analýzy, kde mapa zobrazí celou trasu i značky Start a Cíl.
+- Mapové podklady se načítají z OpenStreetMap.
+
+V analýze lze samostatně zapnout grafy a značky na mapě. GPX poskytuje výšku a GPS rychlost odvozenou ze vzdálenosti a času mezi po sobě jdoucími body stejného segmentu. GeoJSON z Control poskytuje výšku jako třetí souřadnici vzorku a zaznamenané rychlosti GPS a CAN.

@@ -1,7 +1,7 @@
 {
   "domain": "wondershift_view",
   "name": "WonderShift View",
-  "version": "0.1.9",
+  "version": "0.1.12",
   "config_flow": true,
   "single_config_entry": true,
   "after_dependencies": [
@@ -15,6 +15,7 @@
   "documentation": "https://github.com/majnerp1/wondershift-view",
   "issue_tracker": "https://github.com/majnerp1/wondershift-view/issues",
   "dependencies": [
-    "http"
+    "http",
+    "frontend"
   ]
 }
