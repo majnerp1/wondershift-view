@@ -1,4 +1,4 @@
-import { rideColor } from "./route-map.js?v=0.1.15";
+import { rideColor } from "./route-map.js?v=0.1.16";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -25,10 +25,6 @@ class WonderShiftViewCard extends HTMLElement {
   }
 
   async renderMap(host, tracks, markers = []) {
-    const features = [...tracks.filter(track => track.points.length > 1).map(track => ({
-      type: "Feature", properties: {color: track.color},
-      geometry: {type: "LineString", coordinates: track.points},
-    })), ...markers];
     const points = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
     if (!points.length) {
       host.textContent = "Žádná trasa k zobrazení.";
@@ -61,15 +57,35 @@ class WonderShiftViewCard extends HTMLElement {
       const localState = {
         ...state,
         attributes: {...state.attributes, latitude: y, longitude: x,
-          map_geojson: {type: "FeatureCollection", features}},
+          map_geojson: {type: "FeatureCollection", features: markers}},
       };
+      const mapStates = {...this._hass.states, [id]: localState};
+      const geojsonEntity = (entity, color) => ({
+        entity, geojson: {attribute: "map_geojson", hide_marker: true, color},
+      });
+      const entities = [];
+      const byColor = new Map();
+      for (const {points, color} of tracks) {
+        if (points.length < 2) continue;
+        if (!byColor.has(color)) byColor.set(color, []);
+        byColor.get(color).push(points);
+      }
+      for (const [color, lines] of byColor) {
+        const entity = `sensor.wondershift_view_map_layer_${entities.length}`;
+        mapStates[entity] = {...localState, entity_id: entity, attributes: {
+          ...localState.attributes,
+          map_geojson: {type: "MultiLineString", coordinates: lines},
+        }};
+        entities.push(geojsonEntity(entity, color));
+      }
+      if (markers.length) entities.push(geojsonEntity(id, "#2563eb"));
       const mapConfig = this.config.map_card || {};
       const card = helpers.createCardElement({
         ...mapConfig, type: "custom:map-card", focus_entity: id, zoom,
         tile_layer_options: {referrerPolicy: "strict-origin", ...mapConfig.tile_layer_options},
-        entities: [{entity: id, geojson: {attribute: "map_geojson", hide_marker: true}}],
+        entities,
       });
-      card.hass = {...this._hass, states: {...this._hass.states, [id]: localState}};
+      card.hass = {...this._hass, states: mapStates};
       host.replaceChildren(card);
     } catch (error) {
       console.warn("WonderShift View: Map Card", error);
