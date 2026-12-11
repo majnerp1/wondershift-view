@@ -1,4 +1,5 @@
-import { rideColor } from "./route-map.js?v=0.1.23";
+import { download, exportTrack, exportMapImage } from "./ride-export.js?v=0.1.25";
+import { rideColor } from "./route-map.js?v=0.1.25";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -125,11 +126,12 @@ class WonderShiftViewCard extends HTMLElement {
       if (Array.isArray(extraMaps)) basemaps.push(...extraMaps.filter(item => item?.name && item.url && item.attribution));
       const mapHost = document.createElement("div");
       const showMap = (base) => {
+        host.exportMap = null;
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.23", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.25", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
@@ -326,6 +328,7 @@ class WonderShiftViewCard extends HTMLElement {
         this.render();
       };
     }
+    if (this._hass.user?.is_admin) this.rideEditor(rides.filter(ride => !ride.edit_id));
     const list = this.element(this.body, "div");
     list.className = "rides";
     if (!rides.length) this.element(list, "span", "Žádné jízdy neodpovídají filtru.");
@@ -343,7 +346,7 @@ class WonderShiftViewCard extends HTMLElement {
         else this.mapRideIds.delete(ride.id);
         drawOverviewMap();
       };
-      const button = this.element(row, "button", `${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`);
+      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`);
       const dot = document.createElement("span");
       dot.setAttribute("aria-hidden", "true");
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
@@ -424,6 +427,140 @@ class WonderShiftViewCard extends HTMLElement {
     return day >= begin && day < this.dateKey(monday);
   }
 
+  editRequest(action, values = {}) {
+    return this._hass.callWS({type: "wondershift_view/edit_ride", action, ...values});
+  }
+
+  rideEditor(rides, split = false) {
+    if (!rides.length) return;
+    const editor = this.element(this.body, "details");
+    this.element(editor, "summary", split ? "Rozdělit jízdu" : "Upravit jízdy");
+    const controls = this.element(editor, "div");
+    controls.className = "filters";
+    const name = this.element(this.element(controls, "label", "Název "), "input");
+    name.maxLength = 200;
+    if (split) name.value = "Rozdělená jízda";
+    const source = this.element(this.element(controls, "label", "Zdrojová jízda "), "select");
+    for (const ride of rides) {
+      this.element(source, "option", ride.start_at ? new Date(ride.start_at).toLocaleString("cs-CZ") : ride.id).value = ride.id;
+    }
+    const segment = this.element(this.element(controls, "label", "Segment "), "select");
+    const start = this.element(this.element(controls, "label", split ? "Řez na bodu " : "Od bodu "), "input");
+    const end = split ? document.createElement("input") : this.element(this.element(controls, "label", "Do bodu "), "input");
+    for (const field of [start, end]) {
+      field.type = "number";
+      field.min = "1";
+      field.step = "1";
+    }
+    const status = this.element(editor, "div");
+    status.setAttribute("role", "status");
+    const ordered = this.element(editor, "ol");
+    const preview = this.element(editor, "div");
+    const actions = this.element(editor, "div");
+    actions.className = "filters";
+    const parts = [];
+    let lines = [];
+    const updateSegment = () => {
+      const line = lines[Number(segment.value)] || [];
+      start.min = split ? "2" : "1";
+      start.max = String(Math.max(1, line.length - 1));
+      end.max = String(line.length);
+      start.value = String(split ? Math.max(2, Math.floor(line.length / 2)) : 1);
+      end.value = String(line.length);
+      if (split) save.disabled = line.length < 3;
+    };
+    const load = async () => {
+      const key = source.value;
+      lines = [];
+      segment.replaceChildren();
+      try {
+        const result = await this.editRequest("tracks", {ride: key});
+        if (source.value !== key || !editor.isConnected) return;
+        lines = result;
+        lines.forEach((line, i) => {
+          if (line.length >= 2) this.element(segment, "option", `${i + 1} · ${line.length} bodů`).value = String(i);
+        });
+        updateSegment();
+        status.textContent = segment.options.length ? "" : "Zdroj nemá použitelnou trasu.";
+      } catch (error) {
+        status.textContent = error.message || "Trasou nelze načíst.";
+      }
+    };
+    const redraw = () => {
+      preview.replaceChildren();
+      ordered.replaceChildren();
+      parts.forEach((part, index) => {
+        const row = this.element(ordered, "li", `${part.ride} · segment ${part.segment + 1} · body ${part.start + 1}–${part.end + 1} `);
+        for (const [text, step] of [["Nahoru", -1], ["Dolů", 1], ["Odebrat", 0]]) {
+          const button = this.element(row, "button", text);
+          const target = index + step;
+          button.disabled = target < 0 || target >= parts.length;
+          button.onclick = () => {
+            if (step) [parts[index], parts[target]] = [parts[target], parts[index]];
+            else parts.splice(index, 1);
+            redraw();
+          };
+        }
+      });
+    };
+    const currentPart = () => ({
+      ride: source.value, segment: Number(segment.value), start: Number(start.value) - 1, end: Number(end.value) - 1,
+    });
+    source.onchange = load;
+    segment.onchange = updateSegment;
+    editor.ontoggle = () => { if (editor.open && !lines.length) load(); };
+    if (!split) {
+      this.element(actions, "button", "Přidat celou jízdu").onclick = () => {
+        lines.forEach((line, i) => {
+          if (line.length >= 2) parts.push({ride: source.value, segment: i, start: 0, end: line.length - 1});
+        });
+        redraw();
+      };
+      this.element(actions, "button", "Přidat úsek").onclick = () => {
+        const part = currentPart();
+        if (!start.checkValidity() || !end.checkValidity() || part.start < 0 || part.end <= part.start ||
+          part.end >= (lines[part.segment]?.length || 0)) {
+          status.textContent = "Zadej platný začátek a konec úseku.";
+          return;
+        }
+        parts.push(part);
+        redraw();
+      };
+    }
+    const chosen = () => split ? [{...currentPart(), start: 0, end: Number(start.value) - 1}] : parts;
+    this.element(actions, "button", "Náhled").onclick = async () => {
+      try {
+        const input = chosen();
+        if (!input.length || (split && !start.checkValidity())) throw new Error("Vyber platný úsek.");
+        const data = await this.editRequest("preview", {parts: input});
+        const tracks = data.map_geojson.features.filter(item => item.properties.kind === "track")
+          .map(item => ({points: item.geometry.coordinates, color: "#0277bd"}));
+        status.textContent = `${split ? "První část · " : ""}${this.display(data.summary.distance_km, "km")}`;
+        await this.renderMap(preview, tracks);
+      } catch (error) {
+        status.textContent = error.message || "Náhled nelze vytvořit.";
+      }
+    };
+    const save = this.element(actions, "button", split ? "Rozdělit a uložit" : "Uložit jako upravenou jízdu");
+    save.onclick = async () => {
+      if (!chosen().length || !name.value.trim() || (split && !start.checkValidity())) {
+        status.textContent = "Zadej název a vyber platný úsek.";
+        return;
+      }
+      save.disabled = true;
+      try {
+        await this.editRequest(split ? "split" : "save", {name: name.value, parts: chosen()});
+        if (split) this.navigate(this.viewPath("book_path", "jizdy"));
+        else editor.open = false;
+        status.textContent = "Úprava byla uložena.";
+      } catch (error) {
+        status.textContent = error.message || "Úpravu nelze uložit.";
+      } finally {
+        save.disabled = false;
+      }
+    };
+  }
+
   detail() {
     this.element(this.body, "button", "Zpět do knihy jízd").onclick =
       () => this.navigate(this.viewPath("book_path", "jizdy"));
@@ -435,7 +572,28 @@ class WonderShiftViewCard extends HTMLElement {
     this.element(this.body, "strong", summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : this.state.state);
     this.element(this.body, "div", `${this.display(summary.distance_km, "km")} (${summary.distance_source || "—"}) · ${this.duration(summary.duration_s)}`);
     this.element(this.body, "div", `GPS ${this.display(summary.distance_gps_km, "km")} · Odometr ${this.display(summary.odo_start_km, "km")} → ${this.display(summary.odo_end_km, "km")}`);
-    const features = this.state.attributes.map_geojson?.features || [];
+    const attributes = this.state.attributes;
+    if (attributes.name) this.element(this.body, "strong", `${attributes.name} · Upravená`);
+    if (this._hass.user?.is_admin) {
+      if (!attributes.edit_id) this.rideEditor([{id: this.state.state, start_at: summary.start_at}], true);
+      else {
+        const undo = this.element(this.body, "button", "Vrátit úpravu");
+        const status = this.element(this.body, "div");
+        status.setAttribute("role", "status");
+        undo.onclick = async () => {
+          if (!window.confirm("Vrátit tuto úpravu a znovu zobrazit původní jízdy?")) return;
+          undo.disabled = true;
+          try {
+            await this.editRequest("undo", {edit_id: attributes.edit_id});
+            this.navigate(this.viewPath("book_path", "jizdy"));
+          } catch (error) {
+            status.textContent = error.message || "Úpravu nelze vrátit.";
+            undo.disabled = false;
+          }
+        };
+      }
+    }
+    const features = attributes.map_geojson?.features || [];
     const tracks = features.filter(item => item.properties.kind === "track")
       .map(item => ({points: item.geometry.coordinates, color: "#0277bd"}));
     const markers = features.filter(item => item.properties.kind !== "track");
@@ -458,9 +616,11 @@ class WonderShiftViewCard extends HTMLElement {
     const mapControls = this.element(this.body, "fieldset");
     this.element(mapControls, "legend", "Značky na mapě");
     const map = this.element(this.body, "div");
+    map.addEventListener("wondershift-map-ready", event => { map.exportMap = event.detail; });
     const selectedMarkers = new Map();
-    const drawMap = () => this.renderMap(map, tracks, markers.filter(item =>
-      selectedMarkers.get(item.properties.kind)?.checked), this.state.attributes.route_points || []);
+    const visibleMarkers = () => markers.filter(item => selectedMarkers.get(item.properties.kind)?.checked);
+    const samples = this.state.attributes.route_points || [];
+    const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples);
     for (const {properties} of markers) {
       const kind = properties.kind;
       if (!selectedMarkers.has(kind)) {
@@ -470,6 +630,32 @@ class WonderShiftViewCard extends HTMLElement {
     }
     mapControls.hidden = selectedMarkers.size === 0;
     drawMap();
+    if (tracks.length) {
+      const exports = this.element(this.body, "div");
+      exports.className = "filters";
+      const title = String(this.state.state).split("/").at(-1);
+      const status = this.element(this.body, "div");
+      status.setAttribute("role", "status");
+      for (const format of ["gpx", "geojson", "jpg"]) {
+        const button = this.element(exports, "button", `Stáhnout ${format.toUpperCase()}`);
+        button.onclick = async () => {
+          button.disabled = true;
+          status.textContent = format === "jpg" ? "Připravuji obrázek mapy…" : "";
+          try {
+            const blob = format === "jpg"
+              ? await exportMapImage(map.exportMap, tracks, visibleMarkers(), this.display(summary.distance_km, "km"))
+              : exportTrack(format, tracks, samples, title);
+            download(blob, `${title.replace(/[^\w.-]/g, "_")}.${format}`);
+            status.textContent = "";
+          } catch (error) {
+            console.warn("WonderShift View: export", error);
+            status.textContent = "Soubor se nepodařilo vytvořit.";
+          } finally {
+            button.disabled = false;
+          }
+        };
+      }
+    }
     const graphControls = this.element(this.body, "fieldset");
     this.element(graphControls, "legend", "Grafy");
     const graphPanel = this.element(this.body, "div");

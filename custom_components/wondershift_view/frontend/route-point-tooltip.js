@@ -8,6 +8,9 @@ export default function (L, Plugin) {
 
     renderMap() {
       if (this.tooltip) return;
+      this.map.getContainer().dispatchEvent(new CustomEvent("wondershift-map-ready", {
+        bubbles: true, composed: true, detail: this.map,
+      }));
       this.tooltip = L.tooltip({direction: "top", offset: [0, -8]});
       this.map.eachLayer(this.bindLabel, this);
       this.map.on("layeradd", this.onLayerAdded, this);
