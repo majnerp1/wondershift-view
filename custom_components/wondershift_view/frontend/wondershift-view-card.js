@@ -1,4 +1,4 @@
-import { rideColor } from "./route-map.js?v=0.1.18";
+import { rideColor } from "./route-map.js?v=0.1.21";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -24,7 +24,7 @@ class WonderShiftViewCard extends HTMLElement {
       || {period: "all", date: this.dateKey(new Date())};
   }
 
-  async renderMap(host, tracks, markers = []) {
+  async renderMap(host, tracks, markers = [], routePoints = []) {
     const points = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
     if (!points.length) {
       host.textContent = "Žádná trasa k zobrazení.";
@@ -54,10 +54,11 @@ class WonderShiftViewCard extends HTMLElement {
       }
       const id = this.config.selected || "sensor.wondershift_view_vybrana_jizda";
       const state = this._hass.states[id] || {entity_id: id, state: "active"};
+      const extrema = markers.filter(marker => !["start", "finish"].includes(marker.properties.kind));
       const localState = {
         ...state,
         attributes: {...state.attributes, latitude: y, longitude: x,
-          map_geojson: {type: "FeatureCollection", features: markers}},
+          map_geojson: {type: "FeatureCollection", features: extrema}},
       };
       const mapStates = {...this._hass.states, [id]: localState};
       const geojsonEntity = (entity, color) => ({
@@ -78,7 +79,20 @@ class WonderShiftViewCard extends HTMLElement {
         }};
         entities.push(geojsonEntity(entity, color));
       }
-      if (markers.length) entities.push(geojsonEntity(id, "#2563eb"));
+      if (extrema.length) entities.push(geojsonEntity(id, "#2563eb"));
+      for (const marker of markers) {
+        const kind = marker.properties.kind;
+        if (kind !== "start" && kind !== "finish") continue;
+        const entity = `sensor.wondershift_view_map_${kind}`;
+        const [longitude, latitude] = marker.geometry.coordinates;
+        mapStates[entity] = {...state, entity_id: entity, attributes: {
+          latitude, longitude, friendly_name: marker.properties.Název,
+        }};
+        entities.push({entity, display: "icon", size: 30,
+          icon: kind === "start" ? "mdi:play-circle" : "mdi:flag-checkered",
+          color: kind === "start" ? "#15803d" : "#b91c1c",
+          tap_action: {action: "none"}});
+      }
       const mapConfig = this.config.map_card || {};
       const {mapy_api_key: apiKey, base_maps: extraMaps, ...options} = mapConfig;
       const osm = {name: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -98,6 +112,11 @@ class WonderShiftViewCard extends HTMLElement {
       const showMap = (base) => {
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+          plugins: [...(options.plugins || []), ...(routePoints.length ? [{
+            name: "WonderShift body trasy",
+            url: new URL("./route-point-tooltip.js?v=0.1.21", import.meta.url).href,
+            options: {points: routePoints},
+          }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
           tile_layer_attribution: base?.attribution ?? options.tile_layer_attribution,
           tile_layers: base ? [] : options.tile_layers,
@@ -200,7 +219,7 @@ class WonderShiftViewCard extends HTMLElement {
       this.filter = {period: select.value, date: date.value || this.dateKey(new Date())};
       sessionStorage.setItem("wondershift-period", JSON.stringify(this.filter));
       sessionStorage.removeItem("wondershift-scroll");
-      this.body.querySelector(".rides").scrollTop = 0;
+      this.body.querySelector(".rides")?.scrollTo(0, 0);
       this.render();
     };
     select.onchange = date.onchange = update;
@@ -217,24 +236,102 @@ class WonderShiftViewCard extends HTMLElement {
         status.textContent = "Archiv se nepodařilo obnovit.";
       } finally { refresh.disabled = false; }
     };
-    const rides = (this.state?.attributes.rides || []).filter(ride => this.matches(ride.start_at));
+    const criteria = this.rideCriteria ||= {};
+    const fields = [
+      ["date", "Datum", "date", ride => ride.start_at && this.dateKey(new Date(ride.start_at))],
+      ["distance", "Délka (km)", "number", ride => ride.distance_km],
+      ["duration", "Doba (min)", "number", ride => ride.duration_s == null ? null : ride.duration_s / 60],
+      ["speed", "Max. rychlost (km/h)", "number", ride => ride.max_speed_can_kmh ?? ride.max_speed_gps_kmh],
+    ];
+    const rides = (this.state?.attributes.rides || []).filter(ride =>
+      this.matches(ride.start_at) && fields.every(([key, , type, read]) => {
+        const from = criteria[key + "From"];
+        const to = criteria[key + "To"];
+        if (!from && !to) return true;
+        const value = read(ride);
+        const parse = type === "number" ? Number : String;
+        return value != null && (!from || value >= parse(from)) && (!to || value <= parse(to));
+      }));
     this.periodChart(rides);
     const sum = key => rides.some(ride => ride[key] != null)
       ? rides.reduce((total, ride) => total + (ride[key] ?? 0), 0) : null;
     this.element(this.body, "strong", `${rides.length} jízd · ${this.display(sum("distance_km"), "km")} · ${this.duration(sum("duration_s"))}`);
-    if (rides.length) {
-      const map = this.element(this.body, "div", "Načítám trasy…");
-      this._hass.callWS({type: "wondershift_view/routes", ride_ids: rides.map(ride => ride.id)})
-        .then(routes => { if (map.isConnected) this.renderMap(map, rides.flatMap(ride => (routes[ride.id] || [])
-          .map(points => ({points, color: rideColor(ride.id)})))); })
-        .catch(() => { map.textContent = "Trasy se nepodařilo načíst."; });
+    const map = this.element(this.body, "div");
+    const selected = ride => this.mapRideIds == null || this.mapRideIds.has(ride.id);
+    const drawOverviewMap = () => {
+      const ids = rides.filter(selected).map(ride => ride.id);
+      const request = Symbol();
+      map.overviewRequest = request;
+      const current = () => map.isConnected && map.overviewRequest === request;
+      if (!ids.length) {
+        map.mapRevision = null;
+        map.textContent = "Na mapě nejsou vybrané žádné jízdy.";
+        return;
+      }
+      this._hass.callWS({type: "wondershift_view/routes", ride_ids: ids})
+        .then(routes => {
+          if (current()) this.renderMap(map, ids.flatMap(id => (routes[id] || [])
+            .map(points => ({points, color: rideColor(id)}))));
+        })
+        .catch(() => { if (current()) map.textContent = "Trasy se nepodařilo načíst."; });
+    };
+    if (rides.length) map.textContent = "Načítám trasy…";
+    drawOverviewMap();
+    const advanced = this.element(this.body, "details");
+    advanced.open = Boolean(this.rideFiltersOpen);
+    advanced.ontoggle = () => { this.rideFiltersOpen = advanced.open; };
+    this.element(advanced, "summary", "Filtry jízd");
+    for (const [key, label, type] of fields) {
+      const group = this.element(advanced, "fieldset");
+      this.element(group, "legend", label);
+      for (const [suffix, caption] of [["From", "Od"], ["To", "Do"]]) {
+        const control = this.element(this.element(group, "label", caption + " "), "input");
+        control.type = type;
+        if (type === "number") {
+          control.min = "0";
+          control.step = "any";
+        }
+        control.value = criteria[key + suffix] || "";
+        control.onchange = () => {
+          if (!control.checkValidity()) return;
+          criteria[key + suffix] = control.value;
+          this.render();
+        };
+      }
+    }
+    this.element(advanced, "button", "Vymazat filtry").onclick = () => {
+      this.rideCriteria = {};
+      this.render();
+    };
+    const mapSelection = this.element(this.body, "div");
+    mapSelection.className = "filters";
+    for (const [label, selection] of [
+      ["Na mapu vše z filtru", () => null],
+      ["Na mapu nic", () => new Set()],
+    ]) {
+      this.element(mapSelection, "button", label).onclick = () => {
+        this.mapRideIds = selection();
+        this.render();
+      };
     }
     const list = this.element(this.body, "div");
     list.className = "rides";
-    if (!rides.length) this.element(list, "span", "Žádné jízdy v tomto období.");
+    if (!rides.length) this.element(list, "span", "Žádné jízdy neodpovídají filtru.");
     for (const ride of rides) {
       const label = ride.start_at ? new Date(ride.start_at).toLocaleString("cs-CZ") : ride.id;
-      const button = this.element(list, "button", `${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`);
+      const row = this.element(list, "div");
+      row.style.cssText = "display:grid;grid-template-columns:auto minmax(0, 1fr);gap:6px;align-items:center";
+      const check = this.element(row, "input");
+      check.type = "checkbox";
+      check.checked = selected(ride);
+      check.setAttribute("aria-label", `Zobrazit na mapě: ${label}`);
+      check.onchange = () => {
+        this.mapRideIds ??= new Set(rides.map(item => item.id));
+        if (check.checked) this.mapRideIds.add(ride.id);
+        else this.mapRideIds.delete(ride.id);
+        drawOverviewMap();
+      };
+      const button = this.element(row, "button", `${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`);
       const dot = document.createElement("span");
       dot.setAttribute("aria-hidden", "true");
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
@@ -353,7 +450,7 @@ class WonderShiftViewCard extends HTMLElement {
     const map = this.element(this.body, "div");
     const selectedMarkers = new Map();
     const drawMap = () => this.renderMap(map, tracks, markers.filter(item =>
-      selectedMarkers.get(item.properties.kind)?.checked));
+      selectedMarkers.get(item.properties.kind)?.checked), this.state.attributes.route_points || []);
     for (const {properties} of markers) {
       const kind = properties.kind;
       if (!selectedMarkers.has(kind)) {
@@ -386,7 +483,7 @@ class WonderShiftViewCard extends HTMLElement {
       const series = charts[key];
       if (!series?.length) continue;
       const max = series.reduce((peak, point) => Math.max(peak, point[1]), 0);
-      this.element(panel, "strong", `${label} · max. ${this.display(max, unit)}`);
+      this.element(panel, "strong", `${label} · max. ${this.display(unit === "km/h" ? Math.round(max) : max, unit)}`);
       const duration = Math.max(1, summary.duration_s || 0, series.at(-1)[0]);
       this.lineChart(panel, [series], label, "min", unit, duration, 0, Math.max(1, max), 60);
     }
@@ -439,7 +536,7 @@ class WonderShiftViewCard extends HTMLElement {
       node(plot, "line", {x1: 0, x2: 1000, y1: y, y2: y,
         stroke: "var(--divider-color, #c4c9cc)", "vector-effect": "non-scaling-stroke"});
       node(svg, "text", {x: 59, y: y + 16, "text-anchor": "end", fill: "currentColor", "font-size": 11},
-        `${format.format(high - fraction * (high - low))} ${yUnit}`);
+        `${format.format(yUnit === "km/h" ? Math.round(high - fraction * (high - low)) : high - fraction * (high - low))} ${yUnit}`);
     }
     node(plot, "path", {d: "M0 0V140H1000", fill: "none", stroke: "currentColor",
       "vector-effect": "non-scaling-stroke"});

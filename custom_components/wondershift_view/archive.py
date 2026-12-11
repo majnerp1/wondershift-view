@@ -49,6 +49,7 @@ def read_ride(path, zone, detail=False, geometry_only=False):
     segments, samples, elevation = [], [], []
     elevation_km = 0.0
     extrema = {}
+    route_points = []
 
     def observe(kind, value, coord):
         if not detail or value is None or coord is None:
@@ -86,6 +87,8 @@ def read_ride(path, zone, detail=False, geometry_only=False):
                     if previous is not None:
                         elevation_km += distance(previous, coord)
                     height = number(coords[2]) if len(coords) > 2 else None
+                    props = {**props, "_route_height": height}
+                    samples[-1] = (timestamp(props.get("time")), coord, props)
                     profile = add_height(profile, coord, height)
                     previous = coord
         if profile:
@@ -115,7 +118,7 @@ def read_ride(path, zone, detail=False, geometry_only=False):
                             seconds = (time - previous_time).total_seconds()
                             if seconds > 0:
                                 speed = distance(line[-1], coord) * 1000 / seconds
-                        samples.append((time, coord, {"gps": {"gps_speed_mps": speed}}))
+                        samples.append((time, coord, {"gps": {"gps_speed_mps": speed}, "_route_height": height if detail else None}))
                         previous_time = time
                     line.append(coord)
             segments.append(line)
@@ -138,7 +141,10 @@ def read_ride(path, zone, detail=False, geometry_only=False):
         moto = props.get("moto") or {}
         gps = props.get("gps") or {}
         speed, speed_gps, rpm = map(number, (moto.get("SPEED_KMH"), gps.get("gps_speed_mps"), moto.get("RPM")))
+        # Extrémní skok GPS nesmí ovlivnit graf ani maximum.
         speed_gps = speed_gps * 3.6 if speed_gps is not None else None
+        if speed_gps is not None and not 0 <= speed_gps <= 300:
+            speed_gps = None
         reading = number(moto.get("ODO_KM"))
         if time and reading is not None and reading >= 0:
             odo.append((time, reading))
@@ -148,6 +154,8 @@ def read_ride(path, zone, detail=False, geometry_only=False):
             gps_speeds.append(speed_gps)
         if not detail:
             continue
+        if coord:
+            route_points.append([*coord, time.isoformat() if time else None, speed, speed_gps, props.get("_route_height")])
         observe("speed_can", speed, coord)
         observe("speed_gps", speed_gps, coord)
         for key, val in zip(charts, (speed, speed_gps, rpm)):
@@ -191,11 +199,11 @@ def read_ride(path, zone, detail=False, geometry_only=False):
         prefix, kind = key.split("_", 1)
         label, unit = labels[kind]
         markers.append(feature(key, coord, Název=f"{prefix.title()}. {label}",
-                               Hodnota=f"{value:.1f} {unit}"))
+                               Hodnota=f"{value:.0f} {unit}" if unit == "km/h" else f"{value:.1f} {unit}"))
     charts["elevation"] = elevation
     tracks = [feature("track", line) for line in segments if len(line) >= 2]
     return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers},
-            "charts": charts}
+            "charts": charts, "route_points": route_points}
 
 
 class Archive:
