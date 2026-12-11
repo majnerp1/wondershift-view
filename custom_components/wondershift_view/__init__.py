@@ -1,9 +1,11 @@
 """Zapojení archivu do HA. Přístup na NAS a SQLite běží mimo event loop."""
 import asyncio
 import logging
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from homeassistant.components import mqtt
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
 
@@ -11,6 +13,16 @@ from .archive import Archive
 
 DOMAIN = "wondershift_view"
 LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup(hass, config):
+    """Zpřístupní kartu a logo z balíčku integrace po každém startu HA."""
+    frontend = Path(__file__).parent / "frontend"
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
+        for name in ("wondershift-view-card.js", "wondershift-logo.png")
+    ])
+    return True
 
 
 class ArchiveRuntime:

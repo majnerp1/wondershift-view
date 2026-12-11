@@ -1,30 +1,21 @@
-## Instalace přes Marketplace
+# WonderShift View 0.1.9
 
-Přidej repozitář https://github.com/majnerp1/wondershift-view přes Nastavení → Marketplace → Přidat z odkazu a nainstaluj integraci. Po restartu HA přidej WonderShift View v Zařízení a služby. Cesta k archivu je /media/wondershift/rides. Pro vlastní kartu a logo pokračuj krokem 5 níže.
+Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
-## Sestavení balíčku 0.1.6
+## První instalace
 
-Instaluj vnitřní složku `custom_components/wondershift_view` podle návodu níže.
+1. Připoj SMB úložiště jako **Média** v **Nastavení → Systém → Úložiště**. Pokud připojuješ přímo složku jízd jako `WonderShift`, cesta je `/media/WonderShift`. Pokud připojíš celé sdílení pod názvem `wondershift`, použij `/media/wondershift/rides`.
+2. V **Nastavení → Marketplace → Přidat z odkazu** přidej `https://github.com/majnerp1/wondershift-view` a nainstaluj integraci. Pro ruční instalaci zkopíruj celou složku `custom_components/wondershift_view/` vedle ostatních integrací.
+3. Restartuj Home Assistant. V **Nastavení → Zařízení a služby → Přidat integraci** vyber **WonderShift View** a zadej skutečnou cestu k archivu.
+4. V **Nastavení → Dashboardy → ⋮ → Zdroje** přidej `/wondershift-view/wondershift-view-card.js` jako **JavaScriptový modul**. Pro zobrazení trasy nainstaluj také [Map Card](https://github.com/nathan-gs/ha-map-card).
+5. Pro ukázkový dashboard vytvoř dashboard s URL `wondershift-view` a vlož `dashboard.yaml` do **Editoru nezpracované konfigurace**. Při jiné URL uprav cesty mezi knihou jízd a analýzou.
 
-## WonderShift View 0.1.6
+## Aktualizace
 
-# WonderShift View 0.1.1
-
-Vlastní integrace pro Home Assistant s knihou jízd a analýzou. Čte archiv Synology připojený přes SMB. Preferuje GeoJSON a u samostatného GPX načte základní trasu a časy. Výběr jízdy otevře Analýzu. Připravená mapa je v atributu `map_geojson` jediné entity a původní soubor se nemění.
-
-## Nezávislý projekt
-
-WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assistant. Názvy produktů a výrobců jsou uvedeny pro popis kompatibility.
-
-## Instalace do Home Assistantu
-
-1. V **Nastavení → Systém → Úložiště** přidej síťové úložiště jako **Média**, se SMB sdílením `wondershift` a názvem `wondershift`. Pokud už je sdílení připojené, použij jeho stávající cestu. Očekávaná cesta ke složce jízd je `/media/wondershift/rides`. Přihlášení k SMB řeší Home Assistant.
-2. Zkopíruj `custom_components/wondershift_view/` do `homeassistant/custom_components/` vedle stávajících integrací. Výsledkem je `homeassistant/custom_components/wondershift_view/manifest.json`. V kontejneru HA jde o `/config/custom_components/wondershift_view/`.
-3. Restartuj Home Assistant. V **Nastavení → Zařízení a služby → Přidat integraci** vyhledej **WonderShift View** a zadej cestu k archivu.
-4. Z HACS nainstaluj [Map Card od nathan-gs](https://github.com/nathan-gs/ha-map-card). HACS zde spravuje samotnou mapovou kartu.
-5. Soubory `frontend/wondershift-view-card.js` a `frontend/wondershift-logo.png` zkopíruj do `homeassistant/www/wondershift-view/`. Pokud složku `www` zakládáš nově, restartuj HA. V **Nastavení → Dashboardy → ⋮ → Zdroje** přidej `/local/wondershift-view/wondershift-view-card.js` jako modul JavaScriptu. Nabídka zdrojů může vyžadovat pokročilý režim v uživatelském profilu.
-6. V **Nastavení → Dashboardy** vytvoř prázdný dashboard **WonderShift View** s URL `wondershift-view`. Otevři jej, zapni úpravy a v nabídce **⋮ → Editor nezpracované konfigurace** vlož obsah `dashboard.yaml`. Ulož a obnov stránku. Pokud zvolíš jiné URL dashboardu, uprav obě navigační cesty v YAML.
-7. V knize jízd vyber řádek. Analýza zobrazí dostupná data a návrat zachová filtr i pozici v seznamu. Pokud jsi entity v HA přejmenoval, uprav jejich ID v YAML. Karta přijímá volitelná pole `catalog`, `selected` a `refresh`.
+1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
+2. Při přechodu z 0.1.8 nebo starší jednou přepiš stávající zdroj `/local/wondershift-view/wondershift-view-card.js` na `/wondershift-view/wondershift-view-card.js`. Použij jediný zdroj pro tuto kartu.
+3. Obnov stránku dashboardu. Při dalších verzích zůstává adresa stejná. Statické soubory se poskytují bez dlouhodobé mezipaměti.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.9`.
 
 ## Archiv a mapa
 
@@ -33,3 +24,10 @@ WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assist
 - Kniha jízd filtruje podle místního času prohlížeče. Odometr má přednost, pokud rostl bez poklesu, oba krajní vzorky jsou do 30 s od začátku a konce a výsledek odpovídá alespoň základní kontrole pohybu. Jinak se použije GPS. Doba starších exportů je rozdíl časů prvního a posledního uloženého vzorku.
 - Map Card dostává čáru trasy a standardní GeoJSON body pro start, cíl, zaznamenané zásahy ABS a nejvyšší absolutní náklon. Popisky bodů používají vlastnosti GeoJSON. Výstup se vytváří až při výběru jízdy. Pokud nejsou potřebná data v záznamu, příslušné body nebo grafy se nezobrazí.
 - Výběr jízdy je společný pro dashboard v této instanci HA. Datum a filtr si pamatuje každá karta prohlížeče zvlášť.
+
+Kniha jízd zobrazuje kilometry za jednotlivé dny týdne nebo měsíce a za jednotlivé měsíce roku.
+
+## TODO
+
+- Automaticky přizpůsobit výřez mapy celé vybrané trase.
+- Doladit přechod mezi knihou jízd a analýzou.

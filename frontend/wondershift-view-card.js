@@ -101,6 +101,7 @@ class WonderShiftViewCard extends HTMLElement {
       } finally { refresh.disabled = false; }
     };
     const rides = (this.state?.attributes.rides || []).filter(ride => this.matches(ride.start_at));
+    this.periodChart(rides);
     const sum = key => rides.some(ride => ride[key] != null)
       ? rides.reduce((total, ride) => total + (ride[key] ?? 0), 0) : null;
     this.element(this.body, "strong", `${rides.length} jízd · ${this.display(sum("distance_km"), "km")} · ${this.duration(sum("duration_s"))}`);
@@ -123,6 +124,51 @@ class WonderShiftViewCard extends HTMLElement {
       };
     }
     list.scrollTop = scroll;
+  }
+
+  periodChart(rides) {
+    const {period, date} = this.filter;
+    if (!["week", "month", "year"].includes(period)) return;
+    const start = new Date(date + "T12:00:00");
+    if (!Number.isFinite(start.getTime())) return;
+    if (period === "week") start.setDate(start.getDate() - (start.getDay() + 6) % 7);
+    if (period !== "week") start.setDate(1);
+    if (period === "year") start.setMonth(0);
+    const count = period === "year" ? 12 : period === "week" ? 7 :
+      new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+    const bins = new Map();
+    const cursor = new Date(start);
+    const keyFor = day => this.dateKey(day).slice(0, period === "year" ? 7 : 10);
+    for (let i = 0; i < count; i++) {
+      bins.set(keyFor(cursor), {label: period === "year" ? String(i + 1) :
+        String(cursor.getDate()), date: cursor.toLocaleDateString("cs-CZ",
+          period === "year" ? {month: "long", year: "numeric"} : {}), km: 0, unknown: false});
+      if (period === "year") cursor.setMonth(cursor.getMonth() + 1);
+      else cursor.setDate(cursor.getDate() + 1);
+    }
+    for (const ride of rides) {
+      if (!ride.start_at) continue;
+      const bin = bins.get(keyFor(new Date(ride.start_at)));
+      if (!bin) continue;
+      if (Number.isFinite(ride.distance_km)) bin.km += ride.distance_km;
+      else bin.unknown = true;
+    }
+    this.element(this.body, "strong", period === "year" ? "Kilometry po měsících" : "Kilometry po dnech");
+    const chart = this.element(this.body, "div");
+    chart.style.cssText = "display:flex;gap:2px;margin:8px 0 12px;overflow-x:auto";
+    const max = Math.max(1, ...Array.from(bins.values(), bin => bin.km));
+    for (const bin of bins.values()) {
+      const column = this.element(chart, "div");
+      column.style.cssText = "flex:1;min-width:14px;text-align:center;font-size:10px";
+      column.title = bin.date + " · " + this.display(bin.km, "km") +
+        (bin.unknown ? " · část jízd bez údaje o vzdálenosti" : "");
+      const track = this.element(column, "div");
+      track.style.cssText = "height:72px;display:flex;align-items:flex-end;border-bottom:1px solid var(--divider-color)";
+      const bar = this.element(track, "div");
+      bar.style.cssText = "width:100%;border-radius:2px 2px 0 0;background:var(--primary-color,#1596bc)";
+      bar.style.height = (bin.km / max * 100) + "%";
+      this.element(column, "span", bin.label);
+    }
   }
 
   matches(start) {
