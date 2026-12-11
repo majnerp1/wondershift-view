@@ -1,4 +1,4 @@
-import { rideColor } from "./route-map.js?v=0.1.14";
+import { rideColor } from "./route-map.js?v=0.1.15";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -65,7 +65,7 @@ class WonderShiftViewCard extends HTMLElement {
       };
       const mapConfig = this.config.map_card || {};
       const card = helpers.createCardElement({
-        ...mapConfig, type: "custom:map-card", x, y, zoom,
+        ...mapConfig, type: "custom:map-card", focus_entity: id, zoom,
         tile_layer_options: {referrerPolicy: "strict-origin", ...mapConfig.tile_layer_options},
         entities: [{entity: id, geojson: {attribute: "map_geojson", hide_marker: true}}],
       });
