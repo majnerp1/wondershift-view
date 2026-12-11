@@ -1,4 +1,4 @@
-import { renderRouteMap, rideColor } from "./route-map.js?v=0.1.12";
+import { rideColor } from "./route-map.js?v=0.1.14";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -22,6 +22,59 @@ class WonderShiftViewCard extends HTMLElement {
     this.body = this.shadowRoot.querySelector(".body");
     this.filter = JSON.parse(sessionStorage.getItem("wondershift-period") || "null")
       || {period: "all", date: this.dateKey(new Date())};
+  }
+
+  async renderMap(host, tracks, markers = []) {
+    const features = [...tracks.filter(track => track.points.length > 1).map(track => ({
+      type: "Feature", properties: {color: track.color},
+      geometry: {type: "LineString", coordinates: track.points},
+    })), ...markers];
+    const points = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
+    if (!points.length) {
+      host.textContent = "Žádná trasa k zobrazení.";
+      return;
+    }
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [lon, lat] of points) {
+      bounds[0] = Math.min(bounds[0], lon);
+      bounds[1] = Math.min(bounds[1], lat);
+      bounds[2] = Math.max(bounds[2], lon);
+      bounds[3] = Math.max(bounds[3], lat);
+    }
+    const x = (bounds[0] + bounds[2]) / 2;
+    const y = (bounds[1] + bounds[3]) / 2;
+    const span = Math.max((bounds[2] - bounds[0]) / 360,
+      (bounds[3] - bounds[1]) / (360 * Math.max(0.05, Math.cos(y * Math.PI / 180))), 1e-7);
+    const zoom = Math.max(0, Math.min(17, Math.floor(Math.log2(
+      Math.max(80, Math.min(host.clientWidth || 320, 240) - 56) / (256 * span)))));
+    const revision = Symbol();
+    host.mapRevision = revision;
+    try {
+      const helpers = await window.loadCardHelpers?.();
+      if (host.mapRevision !== revision || !host.isConnected) return;
+      if (!helpers || !customElements.get("map-card")) {
+        host.textContent = "Pro zobrazení trasy nainstaluj v HACS Map Card a obnov dashboard.";
+        return;
+      }
+      const id = this.config.selected || "sensor.wondershift_view_vybrana_jizda";
+      const state = this._hass.states[id] || {entity_id: id, state: "active"};
+      const localState = {
+        ...state,
+        attributes: {...state.attributes, latitude: y, longitude: x,
+          map_geojson: {type: "FeatureCollection", features}},
+      };
+      const mapConfig = this.config.map_card || {};
+      const card = helpers.createCardElement({
+        ...mapConfig, type: "custom:map-card", x, y, zoom,
+        tile_layer_options: {referrerPolicy: "strict-origin", ...mapConfig.tile_layer_options},
+        entities: [{entity: id, geojson: {attribute: "map_geojson", hide_marker: true}}],
+      });
+      card.hass = {...this._hass, states: {...this._hass.states, [id]: localState}};
+      host.replaceChildren(card);
+    } catch (error) {
+      console.warn("WonderShift View: Map Card", error);
+      host.textContent = "Map Card se nepodařilo načíst.";
+    }
   }
 
   set hass(hass) {
@@ -116,7 +169,7 @@ class WonderShiftViewCard extends HTMLElement {
     if (rides.length) {
       const map = this.element(this.body, "div", "Načítám trasy…");
       this._hass.callWS({type: "wondershift_view/routes", ride_ids: rides.map(ride => ride.id)})
-        .then(routes => { if (map.isConnected) renderRouteMap(map, rides.flatMap(ride => (routes[ride.id] || [])
+        .then(routes => { if (map.isConnected) this.renderMap(map, rides.flatMap(ride => (routes[ride.id] || [])
           .map(points => ({points, color: rideColor(ride.id)})))); })
         .catch(() => { map.textContent = "Trasy se nepodařilo načíst."; });
     }
@@ -243,7 +296,7 @@ class WonderShiftViewCard extends HTMLElement {
     this.element(mapControls, "legend", "Značky na mapě");
     const map = this.element(this.body, "div");
     const selectedMarkers = new Map();
-    const drawMap = () => renderRouteMap(map, tracks, markers.filter(item =>
+    const drawMap = () => this.renderMap(map, tracks, markers.filter(item =>
       selectedMarkers.get(item.properties.kind)?.checked));
     for (const {properties} of markers) {
       const kind = properties.kind;

@@ -1,4 +1,4 @@
-# WonderShift View 0.1.12
+# WonderShift View 0.1.14
 
 Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
@@ -15,7 +15,7 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.12`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.14`.
 
 ## Archiv a mapa
 
@@ -36,3 +36,11 @@ Analýza zobrazuje výškový profil GPX podle vzdálenosti, pokud body obsahuj�
 - Mapové podklady se načítají z OpenStreetMap.
 
 V analýze lze samostatně zapnout grafy a značky na mapě. GPX poskytuje výšku a GPS rychlost odvozenou ze vzdálenosti a času mezi po sobě jdoucími body stejného segmentu. GeoJSON z Control poskytuje výšku jako třetí souřadnici vzorku a zaznamenané rychlosti GPS a CAN.
+
+### Map Card
+
+Pro mapu jízd nainstaluj v HACS **Map Card** od nathan-gs a obnov dashboard.
+WonderShift View ji vloží do své karty a předá jí výsledky filtru nebo vybranou trasu se značkami.
+Volitelné nastavení podkladu patří v YAML karty WonderShift pod `map_card`.
+Pod tímto klíčem lze použít například `tile_layer_url`, `tile_layer_attribution` a `tile_layers`.
+Při použití Mapy.com nastav vlastní API klíč, logo a autorské údaje podle dokumentace poskytovatele.

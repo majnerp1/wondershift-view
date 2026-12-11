@@ -35,7 +35,7 @@ export function renderRouteMap(host, tracks, markers = []) {
   host.setAttribute("role", "group");
   host.setAttribute("aria-label", markers.length ? "Trasa jízdy" : "Trasy jízd v období");
   const layer = document.createElement("div");
-  layer.style.cssText = "position:absolute;inset:0";
+  layer.style.cssText = "position:absolute;inset:0;touch-action:none;cursor:grab;user-select:none";
   host.append(layer);
   const attribution = document.createElement("a");
   attribution.textContent = "© OpenStreetMap";
@@ -45,6 +45,32 @@ export function renderRouteMap(host, tracks, markers = []) {
   attribution.style.cssText = "position:absolute;bottom:0;right:0;background:white;color:#222;font-size:11px;padding:2px 4px";
   host.append(attribution);
   let adjustment = 0;
+  let offsetX = 0;
+  let offsetY = 0;
+  let worldSize = 1;
+  let drag;
+  layer.onpointerdown = event => {
+    if (drag || !event.isPrimary || event.button !== 0) return;
+    drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    layer.setPointerCapture(event.pointerId);
+    layer.style.cursor = "grabbing";
+  };
+  layer.ondragstart = event => event.preventDefault();
+  layer.onpointermove = event => {
+    if (drag?.id !== event.pointerId) return;
+    layer.style.transform = `translate(${event.clientX - drag.x}px, ${event.clientY - drag.y}px)`;
+  };
+  layer.onpointerup = layer.onpointercancel = layer.onlostpointercapture = event => {
+    if (drag?.id !== event.pointerId) return;
+    if (event.type === "pointerup") {
+      offsetX -= (event.clientX - drag.x) / worldSize;
+      offsetY -= (event.clientY - drag.y) / worldSize;
+    }
+    drag = undefined;
+    layer.style.transform = "";
+    layer.style.cursor = "grab";
+    draw();
+  };
   const controls = document.createElement("div");
   controls.style.cssText = "position:absolute;top:6px;left:6px;display:flex;gap:4px";
   for (const [label, title, delta] of [["+", "Přiblížit", 1], ["−", "Oddálit", -1], ["⛶", "Přizpůsobit trasám", 0]]) {
@@ -52,7 +78,10 @@ export function renderRouteMap(host, tracks, markers = []) {
     button.textContent = label;
     button.title = title;
     button.setAttribute("aria-label", title);
-    button.onclick = () => { adjustment = delta ? Math.max(-4, Math.min(4, adjustment + delta)) : 0; draw(); };
+    button.onclick = () => { adjustment = delta ? Math.max(-4, Math.min(4, adjustment + delta)) : 0;
+      if (!delta) offsetX = offsetY = 0;
+      draw();
+    };
     controls.append(button);
   }
   host.append(controls);
@@ -69,9 +98,9 @@ export function renderRouteMap(host, tracks, markers = []) {
       Math.max(1, height - 72) / (256 * Math.max(dy, 1e-7)))));
     const zoom = Math.max(0, Math.min(19, Math.min(17, fit) + adjustment));
     const tileCount = 2 ** zoom;
-    const world = 256 * tileCount;
-    const left = world * ((bounds[0] + bounds[2]) / 720 + .5) - width / 2;
-    const top = world * (.5 - (bounds[1] + bounds[3]) / (4 * Math.PI)) - height / 2;
+    const world = worldSize = 256 * tileCount;
+    const left = world * ((bounds[0] + bounds[2]) / 720 + .5 + offsetX) - width / 2;
+    const top = world * (.5 - (bounds[1] + bounds[3]) / (4 * Math.PI) + offsetY) - height / 2;
     for (let y = Math.max(0, Math.floor(top / 256)); y < tileCount && y * 256 < top + height; y++) {
       for (let x = Math.floor(left / 256); x * 256 < left + width; x++) {
         const image = document.createElement("img");
