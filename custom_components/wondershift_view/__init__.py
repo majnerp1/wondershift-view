@@ -43,7 +43,7 @@ class ArchiveRuntime:
 
 
 async def async_setup_entry(hass, entry):
-    archive = Archive(entry.data["archive_path"], hass.config.path("wonderwheel_rides.sqlite"),
+    archive = Archive(entry.data["archive_path"], hass.config.path("wondershift_rides.sqlite"),
                       ZoneInfo(hass.config.time_zone))
     runtime = entry.runtime_data = ArchiveRuntime(hass, archive)
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor", "button"])

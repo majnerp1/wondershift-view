@@ -2,11 +2,11 @@
 
 Přidej repozitář https://github.com/majnerp1/wondershift-view přes Nastavení → Marketplace → Přidat z odkazu a nainstaluj integraci. Po restartu HA přidej WonderShift View v Zařízení a služby. Cesta k archivu je /media/wondershift/rides. Pro vlastní kartu a logo pokračuj krokem 5 níže.
 
-## Sestavení balíčku 0.1.3
+## Sestavení balíčku 0.1.4
 
 Instaluj vnitřní složku `custom_components/wondershift_view` podle návodu níže.
 
-## WonderShift View 0.1.3
+## WonderShift View 0.1.4
 
 # WonderShift View 0.1.1
 
@@ -14,7 +14,7 @@ Vlastní integrace pro Home Assistant s knihou jízd a analýzou. Čte archiv Sy
 
 ## Nezávislý projekt
 
-WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assistant. Projekt nemá žádné spojení s BMW AG ani BMW Motorrad a tyto společnosti jej neschvalují ani nesponzorují. Názvy produktů a výrobců jsou uvedeny pro popis kompatibility.
+WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assistant. Názvy produktů a výrobců jsou uvedeny pro popis kompatibility.
 
 ## Instalace do Home Assistantu
 
@@ -29,7 +29,7 @@ WonderShift View je nezávislý, nekomerční komunitní projekt pro Home Assist
 ## Archiv a mapa
 
 - Index se sestaví při spuštění. Další aktualizaci spustí tlačítko **Obnovit archiv** nebo MQTT oznámení `wondershift/+/android/archive/last_ride`, pokud je v HA nastavená integrace MQTT. Oznámení funguje jako signál k prohledání archivu. Soubor se načte znovu až při změně velikosti nebo času souboru.
-- SQLite `wonderwheel_rides.sqlite` je v konfigurační složce HA. Seznam zahrnuje kořen archivu i roční podsložky. Odpovídající GPX a GeoJSON stejné jízdy v jedné složce vytvoří jediný řádek.
+- SQLite `wondershift_rides.sqlite` je v konfigurační složce HA. Seznam zahrnuje kořen archivu i roční podsložky. Odpovídající GPX a GeoJSON stejné jízdy v jedné složce vytvoří jediný řádek.
 - Kniha jízd filtruje podle místního času prohlížeče. Odometr má přednost, pokud rostl bez poklesu, oba krajní vzorky jsou do 30 s od začátku a konce a výsledek odpovídá alespoň základní kontrole pohybu. Jinak se použije GPS. Doba starších exportů je rozdíl časů prvního a posledního uloženého vzorku.
 - Map Card dostává čáru trasy a standardní GeoJSON body pro start, cíl, zaznamenané zásahy ABS a nejvyšší absolutní náklon. Popisky bodů používají vlastnosti GeoJSON. Výstup se vytváří až při výběru jízdy. Pokud nejsou potřebná data v záznamu, příslušné body nebo grafy se nezobrazí.
 - Výběr jízdy je společný pro dashboard v této instanci HA. Datum a filtr si pamatuje každá karta prohlížeče zvlášť.
