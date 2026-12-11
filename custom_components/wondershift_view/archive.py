@@ -1,0 +1,201 @@
+"""Čte export WonderWheel a ukládá souhrny do obnovitelného SQLite indexu."""
+from contextlib import closing
+from datetime import datetime
+import json
+from math import asin, cos, isfinite, radians, sin, sqrt
+from pathlib import Path
+import re
+import sqlite3
+from xml.etree import ElementTree
+
+SUFFIX = "_full_ride"
+
+
+def number(value):
+    return value if type(value) in (int, float) and isfinite(value) else None
+
+
+def timestamp(value):
+    try:
+        time = datetime.fromisoformat(value)
+        return time if time.tzinfo else None
+    except (TypeError, ValueError):
+        return None
+
+
+def point(value):
+    if isinstance(value, list) and len(value) >= 2:
+        lon, lat = map(number, value[:2])
+        if lon is not None and lat is not None and abs(lon) <= 180 and abs(lat) <= 90:
+            return [lon, lat]
+    return None
+
+
+def distance(a, b):
+    lon1, lat1, lon2, lat2 = map(radians, a + b)
+    h = sin((lat2-lat1)/2)**2 + cos(lat1)*cos(lat2)*sin((lon2-lon1)/2)**2
+    return 12742 * asin(sqrt(min(1, h)))
+
+
+def feature(kind, coordinates, **properties):
+    geometry = "LineString" if kind == "track" else "Point"
+    return {"type": "Feature", "geometry": {"type": geometry, "coordinates": coordinates},
+            "properties": {"kind": kind, **properties}}
+
+
+def read_ride(path, zone, detail=False):
+    """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
+    segments, samples = [], []
+    if path.suffix.lower() == ".geojson":
+        with path.open(encoding="utf-8-sig") as source:
+            data = json.load(source)
+        if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+            raise ValueError("Neplatná kolekce GeoJSON")
+        for item in data["features"]:
+            geom = item.get("geometry") or {}
+            props = item.get("properties") or {}
+            coords = geom.get("coordinates")
+            if geom.get("type") in ("LineString", "MultiLineString"):
+                for line in ([coords] if geom["type"] == "LineString" else coords):
+                    segments.append([p for coord in line if (p := point(coord))])
+            elif props.get("kind") == "sample" or geom.get("type") == "Point":
+                samples.append((timestamp(props.get("time")), point(coords), props))
+    else:
+        root = ElementTree.parse(path).getroot()
+        if root.tag.split("}")[-1] != "gpx":
+            raise ValueError("Neplatný soubor GPX")
+        for segment in root.findall(".//{*}trkseg"):
+            line = []
+            for node in segment.findall("{*}trkpt"):
+                coord = point([float(node.attrib["lon"]), float(node.attrib["lat"])])
+                if coord:
+                    line.append(coord)
+                    samples.append((timestamp(node.findtext("{*}time")), coord, {}))
+            segments.append(line)
+    if not any(segments):
+        segments = [[coord for _, coord, _ in samples if coord]]
+    segments = [line for line in segments if line]
+    times = [time for time, _, _ in samples if time]
+    fallback = re.match(r"^\d{8}-\d{6}", path.name)
+    start = min(times) if times else (
+        datetime.strptime(fallback[0], "%Y%m%d-%H%M%S").replace(tzinfo=zone) if fallback else None)
+    gps_km = sum(distance(a, b) for line in segments for a, b in zip(line, line[1:]))
+    odo, speeds, gps_speeds, markers = [], [], [], []
+    charts = {"can": [], "gps": [], "rpm": []}
+    abs_active, lean = False, None
+    for time, coord, props in sorted(samples, key=lambda row: row[0].timestamp() if row[0] else float("inf")):
+        moto = props.get("moto") or {}
+        gps = props.get("gps") or {}
+        speed, speed_gps, rpm = map(number, (moto.get("SPEED_KMH"), gps.get("gps_speed_mps"), moto.get("RPM")))
+        speed_gps = speed_gps * 3.6 if speed_gps is not None else None
+        reading = number(moto.get("ODO_KM"))
+        if time and reading is not None and reading >= 0:
+            odo.append((time, reading))
+        if speed is not None:
+            speeds.append(speed)
+        if speed_gps is not None:
+            gps_speeds.append(speed_gps)
+        if not detail:
+            continue
+        for key, val in zip(charts, (speed, speed_gps, rpm)):
+            if time and val is not None:
+                charts[key].append([(time-start).total_seconds(), val])
+        active = moto.get("ABS_INTERVENTION")
+        if active is True or (number(active) is not None and active > 0):
+            if not abs_active and coord:
+                markers.append(feature("abs", coord, Název="Zásah ABS",
+                                       Čas=time.astimezone(zone).isoformat() if time else None,
+                                       Rychlost_kmh=speed if speed is not None else speed_gps))
+            abs_active = True
+        elif active is False or number(active) == 0:
+            abs_active = False
+        angle = number(moto.get("LEAN_DEG"))
+        if coord and angle is not None and (lean is None or abs(angle) > abs(lean[0])):
+            lean = angle, coord
+    odo_km = None
+    if len(odo) >= 2 and all(a[1] <= b[1] for a, b in zip(odo, odo[1:])):
+        delta = odo[-1][1]-odo[0][1]
+        near_ends = times and (odo[0][0]-min(times)).total_seconds() <= 30 and (max(times)-odo[-1][0]).total_seconds() <= 30
+        if near_ends and (delta > 0 or gps_km < 0.1):
+            odo_km = delta
+    summary = {"start_at": start.isoformat() if start else None,
+               "duration_s": (max(times)-min(times)).total_seconds() if len(times) >= 2 else None,
+               "distance_gps_km": round(gps_km, 3) if segments else None,
+               "distance_km": round(odo_km, 3) if odo_km is not None else (round(gps_km, 3) if segments else None),
+               "distance_source": "ODO" if odo_km is not None else ("GPS" if segments else None),
+               "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
+               "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None)}
+    if not detail:
+        return summary
+    if segments:
+        markers.extend([feature("start", segments[0][0], Název="Start"),
+                        feature("finish", segments[-1][-1], Název="Cíl")])
+    if lean:
+        markers.append(feature("max_lean", lean[1], Název="Největší náklon", Úhel_deg=lean[0]))
+    tracks = [feature("track", line) for line in segments if len(line) >= 2]
+    return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers},
+            "charts": charts}
+
+
+class Archive:
+    def __init__(self, root, db, zone):
+        self.root = Path(root)
+        self.db = db
+        self.zone = zone
+
+    def connect(self):
+        db = sqlite3.connect(self.db)
+        db.execute("CREATE TABLE IF NOT EXISTS rides (id TEXT PRIMARY KEY, path TEXT, size INTEGER, mtime INTEGER, summary TEXT)")
+        return closing(db)
+
+    def scan(self):
+        """Transakčně obnoví změněné soubory. Při výpadku ponechá existující index."""
+        folders = [self.root]
+        folders.extend(p for p in self.root.iterdir() if re.fullmatch(r"\d{4}", p.name)
+                       and not p.is_symlink() and p.is_dir())
+        files = {}
+        for folder in folders:
+            for path in sorted(folder.iterdir()):
+                ext = path.suffix.lower()
+                if path.is_symlink() or not path.is_file() or ext not in (".geojson", ".gpx"):
+                    continue
+                if path.stem.endswith(("gpx_online", "_online")):
+                    continue
+                key = (path.parent.relative_to(self.root) / path.stem.removesuffix(SUFFIX)).as_posix()
+                if key not in files or ext == ".geojson":
+                    files[key] = path
+        errors = 0
+        with self.connect() as db, db:
+            old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
+            for key, path in files.items():
+                stat = path.stat()
+                fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
+                if old.get(key) == fingerprint:
+                    continue
+                try:
+                    summary = read_ride(path, self.zone)
+                except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
+                    errors += 1
+                    continue
+                db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
+                           (key, *fingerprint, json.dumps(summary, allow_nan=False)))
+            # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
+            if files:
+                db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
+        return self.list(), errors
+
+    def list(self):
+        with self.connect() as db:
+            rides = [{"id": key, **json.loads(summary)} for key, summary in db.execute("SELECT id,summary FROM rides")]
+        return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
+                      if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
+
+    def detail(self, key):
+        with self.connect() as db:
+            row = db.execute("SELECT path FROM rides WHERE id = ?", (key,)).fetchone()
+        if row is None:
+            raise ValueError("Jízda nebyla nalezena.")
+        path = (self.root / row[0]).resolve(strict=True)
+        if not path.is_relative_to(self.root.resolve()):
+            raise ValueError("Soubor je mimo archiv.")
+        return read_ride(path, self.zone, detail=True)

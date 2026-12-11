@@ -1,0 +1,25 @@
+title: WonderShift View
+views:
+  - title: Kniha jízd
+    path: jizdy
+    icon: mdi:steering
+    cards:
+      - type: custom:wondershift-view-card
+        mode: book
+        detail_path: /wondershift-view/analyza
+  - title: Analýza
+    path: analyza
+    subview: true
+    cards:
+      - type: custom:wondershift-view-card
+        mode: detail
+        book_path: /wondershift-view/jizdy
+      - type: custom:map-card
+        title: Trasa jízdy
+        entities:
+          - entity: sensor.wondershift_view_vybrana_jizda
+            geojson:
+              attribute: map_geojson
+              color: "#0277bd"
+              weight: 4
+              hide_marker: true

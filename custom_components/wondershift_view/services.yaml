@@ -1,0 +1,9 @@
+select_ride:
+  name: Vybrat jízdu
+  description: Načte detail jízdy z archivu a připraví mapu a grafy.
+  fields:
+    ride_id:
+      name: ID jízdy
+      required: true
+      selector:
+        text:

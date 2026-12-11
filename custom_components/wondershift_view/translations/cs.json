@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"WonderShift View","data":{"archive_path":"Cesta k archivu jízd v Home Assistantu"}}},"error":{"invalid_path":"Zadej dostupnou absolutní cestu ke složce."},"abort":{"single_instance_allowed":"Archiv je již nastaven."}}}

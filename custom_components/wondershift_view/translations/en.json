@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"WonderShift View","data":{"archive_path":"Ride archive path in Home Assistant"}}},"error":{"invalid_path":"Enter an accessible absolute directory path."},"abort":{"single_instance_allowed":"The archive is already configured."}}}
