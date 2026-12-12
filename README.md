@@ -1,4 +1,4 @@
-# WonderShift View 0.1.27
+# WonderShift View 0.1.28
 
 Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
@@ -15,7 +15,7 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.27`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.28`.
 
 ## Archiv a mapa
 
@@ -75,3 +75,5 @@ nebo JPG a tlačítkem **Vrátit úpravu** obnovit zdrojové jízdy v přehledu.
 V editoru lze otevřít náhled celé zdrojové jízdy. Po najetí nebo klepnutí u trasy ukáže popisek číslo původního segmentu a bodu a podle dostupnosti čas, rychlost a výšku.
 
 Upravené jízdy jsou v seznamu světle modře podbarvené. Grafický export nabízí JPG a PDF. Volba **Přidat zobrazené grafy** použije právě zaškrtnuté grafy. V JPG jsou pod mapou, v PDF má mapa a každý graf vlastní stránku.
+
+JPG a první strana PDF mají nad mapou záhlaví WonderShift s logem a datem vytvoření exportu.
