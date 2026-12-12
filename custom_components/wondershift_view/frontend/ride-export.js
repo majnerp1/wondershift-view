@@ -293,8 +293,41 @@ ${xref}
   return new Blob(parts, {type: "application/pdf"});
 }
 
+async function addReportHeader(mapPage, exportedAt) {
+  const logoUrl = new URL("./export-logo.png", import.meta.url);
+  logoUrl.search = new URL(import.meta.url).search;
+  const logo = await loadImage(logoUrl.href).catch(() => null);
+  const canvas = document.createElement("canvas");
+  const scale = Math.max(1, Math.min(3, mapPage.width / 420));
+  const header = Math.round(66 * scale);
+  canvas.width = mapPage.width;
+  canvas.height = mapPage.height + header;
+  const context = canvas.getContext("2d");
+  context.drawImage(mapPage, 0, header);
+  context.scale(scale, scale);
+  const width = canvas.width / scale;
+  const height = header / scale;
+  context.fillStyle = "#edf4f8";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = "#cddce6";
+  context.fillRect(0, height - 1, width, 1);
+  if (logo) context.drawImage(logo, 12, 8, 48, 48);
+  const left = logo ? 66 : 16;
+  const maxWidth = Math.max(1, width - left - 12);
+  context.fillStyle = "#163445";
+  context.font = "bold 20px sans-serif";
+  context.fillText("WonderShift", left, 29, maxWidth);
+  context.fillStyle = "#4b6475";
+  context.font = "12px sans-serif";
+  const date = new Intl.DateTimeFormat("cs-CZ", {dateStyle: "long"}).format(exportedAt);
+  context.fillText(`Exportováno ${date}`, left, 48, maxWidth);
+  return canvas;
+}
+
 export async function exportRideReport(format, map, tracks, markers, summary, charts) {
-  const mapPage = await exportMapImage(map, tracks, markers, summary);
+  const exportedAt = new Date();
+  const mapImage = await exportMapImage(map, tracks, markers, summary);
+  const mapPage = await addReportHeader(mapImage, exportedAt);
   const pages = [mapPage];
   for (const chart of charts) pages.push(await chartPage(chart, mapPage.width));
   if (format === "pdf") return exportPdf(pages);

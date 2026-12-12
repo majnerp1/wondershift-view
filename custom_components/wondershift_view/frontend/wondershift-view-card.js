@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport } from "./ride-export.js?v=0.1.27";
-import { rideColor } from "./route-map.js?v=0.1.27";
+import { download, exportTrack, exportRideReport } from "./ride-export.js?v=0.1.28";
+import { rideColor } from "./route-map.js?v=0.1.28";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -132,7 +132,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.27", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.28", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
