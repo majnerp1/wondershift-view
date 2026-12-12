@@ -1,5 +1,5 @@
-import { download, exportTrack, exportMapImage } from "./ride-export.js?v=0.1.25";
-import { rideColor } from "./route-map.js?v=0.1.25";
+import { download, exportTrack, exportMapImage } from "./ride-export.js?v=0.1.26";
+import { rideColor } from "./route-map.js?v=0.1.26";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -131,7 +131,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.25", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.26", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
@@ -454,10 +454,12 @@ class WonderShiftViewCard extends HTMLElement {
     }
     const status = this.element(editor, "div");
     status.setAttribute("role", "status");
+    const addActions = this.element(editor, "div");
+    addActions.className = "filters";
     const ordered = this.element(editor, "ol");
-    const preview = this.element(editor, "div");
     const actions = this.element(editor, "div");
     actions.className = "filters";
+    const preview = document.createElement("div");
     const parts = [];
     let lines = [];
     const updateSegment = () => {
@@ -510,13 +512,13 @@ class WonderShiftViewCard extends HTMLElement {
     segment.onchange = updateSegment;
     editor.ontoggle = () => { if (editor.open && !lines.length) load(); };
     if (!split) {
-      this.element(actions, "button", "Přidat celou jízdu").onclick = () => {
+      this.element(addActions, "button", "Přidat celou jízdu").onclick = () => {
         lines.forEach((line, i) => {
           if (line.length >= 2) parts.push({ride: source.value, segment: i, start: 0, end: line.length - 1});
         });
         redraw();
       };
-      this.element(actions, "button", "Přidat úsek").onclick = () => {
+      this.element(addActions, "button", "Přidat úsek").onclick = () => {
         const part = currentPart();
         if (!start.checkValidity() || !end.checkValidity() || part.start < 0 || part.end <= part.start ||
           part.end >= (lines[part.segment]?.length || 0)) {
@@ -528,19 +530,28 @@ class WonderShiftViewCard extends HTMLElement {
       };
     }
     const chosen = () => split ? [{...currentPart(), start: 0, end: Number(start.value) - 1}] : parts;
-    this.element(actions, "button", "Náhled").onclick = async () => {
+    const previewButton = this.element(actions, "button", "Náhled");
+    const sourcePreview = this.element(actions, "button", "Náhled zdrojové jízdy");
+    editor.append(preview);
+    const showPreview = async (sourceOnly) => {
       try {
-        const input = chosen();
-        if (!input.length || (split && !start.checkValidity())) throw new Error("Vyber platný úsek.");
+        const input = sourceOnly || !parts.length && !split
+          ? lines.flatMap((line, i) => line.length < 2 ? [] : [{
+            ride: source.value, segment: i, start: 0, end: line.length - 1,
+          }])
+          : chosen();
+        if (!input.length || (!sourceOnly && split && !start.checkValidity())) throw new Error("Vyber platný úsek.");
         const data = await this.editRequest("preview", {parts: input});
         const tracks = data.map_geojson.features.filter(item => item.properties.kind === "track")
           .map(item => ({points: item.geometry.coordinates, color: "#0277bd"}));
-        status.textContent = `${split ? "První část · " : ""}${this.display(data.summary.distance_km, "km")}`;
-        await this.renderMap(preview, tracks);
+        status.textContent = `${split && !sourceOnly ? "První část · " : ""}${this.display(data.summary.distance_km, "km")}`;
+        await this.renderMap(preview, tracks, [], data.route_points || []);
       } catch (error) {
         status.textContent = error.message || "Náhled nelze vytvořit.";
       }
     };
+    previewButton.onclick = () => showPreview(false);
+    sourcePreview.onclick = () => showPreview(true);
     const save = this.element(actions, "button", split ? "Rozdělit a uložit" : "Uložit jako upravenou jízdu");
     save.onclick = async () => {
       if (!chosen().length || !name.value.trim() || (split && !start.checkValidity())) {

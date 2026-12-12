@@ -51,9 +51,13 @@ export default function (L, Plugin) {
         this.tooltip.remove();
         return;
       }
-      const [lon, lat, time, canSpeed, gpsSpeed, height] = this.points[bestIndex];
+      const [lon, lat, time, canSpeed, gpsSpeed, height, editorPoint] = this.points[bestIndex];
       const content = document.createElement("div");
       const lines = [];
+      if (editorPoint) {
+        const [ride, segment, point] = editorPoint;
+        lines.push(ride, `Segment ${segment} · bod ${point}`);
+      }
       if (time) lines.push(new Date(time).toLocaleString("cs-CZ"));
       if (Number.isFinite(canSpeed)) lines.push(`CAN: ${Math.round(canSpeed)} km/h`);
       if (Number.isFinite(gpsSpeed)) lines.push(`GPS: ${Math.round(gpsSpeed)} km/h`);
