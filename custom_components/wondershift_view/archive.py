@@ -189,6 +189,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
             continue
         if coord:
             route_points.append([*coord, time.isoformat() if time else None, speed, speed_gps, props.get("_route_height")])
+            if props.get("_editor_point"):
+                route_points[-1].append(props["_editor_point"])
         observe("speed_can", speed, coord)
         observe("speed_gps", speed_gps, coord)
         for key, val in zip(charts, (speed, speed_gps, rpm)):
@@ -363,7 +365,7 @@ class Archive:
             if key not in sources:
                 source = read_ride(self.ride_path(key), self.zone, detail=True)
                 points = {}
-                for lon, lat, time, can, gps, height in source["route_points"]:
+                for lon, lat, time, can, gps, height, *_ in source["route_points"]:
                     points.setdefault((lon, lat), (time, can, gps, height))
                 sources[key] = (self.editor_tracks(key), points)
             lines, samples = sources[key]
@@ -371,10 +373,11 @@ class Archive:
                 raise ValueError("Neplatný rozsah bodů trasy.")
             line = lines[segment][start:end + 1]
             features.append(feature("track", line, edit_segment=True))
-            for lon, lat in line:
+            for index, (lon, lat) in enumerate(line, start=start):
                 time, can, gps, height = samples.get((lon, lat), (None, None, None, None))
                 coords = [lon, lat] if height is None else [lon, lat, height]
-                features.append(feature("sample", coords, time=time, moto={"SPEED_KMH": can},
+                features.append(feature("sample", coords, time=time,
+                                        _editor_point=[key, segment + 1, index + 1], moto={"SPEED_KMH": can},
                                         gps={"gps_speed_mps": gps / 3.6 if gps is not None else None}))
         return read_ride(Path("uprava.geojson"), self.zone, detail=True,
                          data={"type": "FeatureCollection", "features": features})
