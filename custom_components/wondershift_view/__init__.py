@@ -25,6 +25,8 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
         for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js")
+    ] + [
+        StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
     ])
     integration = await async_get_integration(hass, DOMAIN)
     version = integration.manifest["version"]
