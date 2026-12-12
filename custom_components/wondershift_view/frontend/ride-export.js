@@ -57,7 +57,7 @@ async function drawTiles(context, tiles) {
   tiles.forEach(({x, y, width, height}, i) => context.drawImage(images[i], x, y, width, height));
 }
 
-export async function exportMapImage(map, tracks, markers, distance) {
+export async function exportMapImage(map, tracks, markers, summary) {
   const width = map?.getSize().x || 1000;
   const height = map?.getSize().y || 600;
   const zoom = map?.getZoom();
@@ -147,29 +147,37 @@ export async function exportMapImage(map, tracks, markers, distance) {
     context.strokeStyle = color;
     context.stroke();
   }
-  context.font = "bold 12px sans-serif";
   for (const {geometry, properties} of markers) {
     const {x, y} = point(geometry.coordinates);
-    const start = properties.kind === "start";
-    const finish = properties.kind === "finish";
-    context.fillStyle = start ? "#15803d" : finish ? "#b91c1c" : "#23598a";
-    const symbol = start ? "▶" : finish ? "⚑" : properties.kind.startsWith("min_") ? "↓" :
-      properties.kind.startsWith("max_") ? "↑" : "";
-    const label = [symbol, [properties.Název, properties.Hodnota].filter(Boolean).join(" · ")]
-      .filter(Boolean).join(" ");
-    const size = context.measureText(label).width + 12;
-    context.fillRect(x - size / 2, y - 24, size, 18);
-    context.beginPath();
-    context.arc(x, y, 4, 0, Math.PI * 2);
-    context.fill();
+    const kind = properties.kind;
+    const min = kind.startsWith("min_");
+    const color = kind === "start" ? "#15803d" : kind === "finish" ? "#b91c1c" :
+      min ? "#2563eb" : "#b45309";
     context.fillStyle = "#fff";
-    context.fillText(label, x - size / 2 + 6, y - 11);
+    context.strokeStyle = color;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(x, y, 13, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    context.fillStyle = color;
+    const icon = kind === "start" ? "M9 5L19 12L9 19Z" :
+      kind === "finish" ? "M4 3H20V15H6V22H4ZM6 5V9H10V5ZM10 9V13H14V9ZM14 5V9H18V5Z" :
+      kind.includes("elevation") ? "M2 19L9 8L12 12L15 5L22 19Z" :
+      kind.includes("speed") ? "M2 17A10 10 0 0 1 22 17H19A7 7 0 0 0 5 17ZM11 17L17 7L14 17A2 2 0 1 1 11 17Z" :
+      "M10 10H14V14H10Z";
+    context.save();
+    context.translate(x - 9, y - 9);
+    context.scale(.75, .75);
+    context.fill(new Path2D(icon), "evenodd");
+    context.restore();
   }
-  context.font = "bold 14px sans-serif";
-  context.fillStyle = "#fff";
-  context.fillRect(8, 8, context.measureText(distance).width + 16, 26);
+  context.font = "bold 13px sans-serif";
+  const summaryWidth = Math.min(width - 16, Math.max(...summary.map(line => context.measureText(line).width)) + 20);
+  context.fillStyle = "rgba(227, 239, 249, .88)";
+  context.fillRect(8, 8, summaryWidth, summary.length * 18 + 10);
   context.fillStyle = "#14222d";
-  context.fillText(distance, 16, 26);
+  summary.forEach((line, i) => context.fillText(line, 18, 26 + i * 18, summaryWidth - 20));
   context.font = "11px sans-serif";
   const logoWidth = logos.reduce((total, image) => total + 30 * image.width / image.height + 6, 0);
   const footerWidth = Math.min(width, logoWidth + context.measureText(source).width + 12);
@@ -183,6 +191,122 @@ export async function exportMapImage(map, tracks, markers, distance) {
   }
   context.fillStyle = "#14222d";
   context.fillText(source, left, height - 12, Math.max(1, width - left - 4));
+  return canvas;
+}
+
+function jpeg(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(
-    blob => blob ? resolve(blob) : reject(new Error("JPG se nepodařilo vytvořit.")), "image/jpeg", 0.92));
+    blob => blob ? resolve(blob) : reject(new Error("Obrázek se nepodařilo vytvořit.")), "image/jpeg", .92));
+}
+
+async function chartPage(svg, width) {
+  const size = svg.getBoundingClientRect();
+  const clone = svg.cloneNode(true);
+  clone.setAttribute("width", Math.round(size.width));
+  clone.setAttribute("height", Math.round(size.height));
+  clone.style.width = `${Math.round(size.width)}px`;
+  clone.style.height = `${Math.round(size.height)}px`;
+  clone.style.cssText += ";color:#14222d;font-family:sans-serif;--primary-color:#0277bd;--divider-color:#d4dce4";
+  const markup = new XMLSerializer().serializeToString(clone);
+  const url = URL.createObjectURL(new Blob([markup], {type: "image/svg+xml;charset=utf-8"}));
+  try {
+    const image = await loadImage(url);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = Math.round(width * (size.height + 38) / size.width);
+    const context = canvas.getContext("2d");
+    const ratio = width / size.width;
+    context.scale(ratio, ratio);
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, size.width, size.height + 38);
+    context.fillStyle = "#14222d";
+    context.font = "bold 14px sans-serif";
+    context.fillText(svg.previousElementSibling?.textContent || "", 10, 23, size.width - 20);
+    context.drawImage(image, 0, 33, size.width, size.height);
+    return canvas;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Každý snímek tvoří jednu stránku A4. JPEG se vloží přímo bez knihovny a bez dalšího kódování.
+export async function exportPdf(pages) {
+  const encoder = new TextEncoder();
+  const parts = [];
+  const offsets = [0];
+  let length = 0;
+  const append = value => {
+    const bytes = typeof value === "string" ? encoder.encode(value) : value;
+    parts.push(bytes);
+    length += bytes.length;
+  };
+  const begin = () => {
+    offsets.push(length);
+    append(`${offsets.length - 1} 0 obj
+`);
+  };
+  const object = value => { begin(); append(value + `
+endobj
+`); };
+  append(`%PDF-1.4
+%âãÏÓ
+`);
+  object("<< /Type /Catalog /Pages 2 0 R >>");
+  object(`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${3 + 3*i} 0 R`).join(" ")}] >>`);
+  for (const page of pages) {
+    const pageId = offsets.length;
+    const landscape = page.width > page.height;
+    const [w, h] = landscape ? [842, 595] : [595, 842];
+    const scale = Math.min((w - 36) / page.width, (h - 36) / page.height);
+    const pw = page.width * scale;
+    const ph = page.height * scale;
+    object(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im ${pageId+1} 0 R >> >> /Contents ${pageId+2} 0 R >>`);
+    const bytes = new Uint8Array(await (await jpeg(page)).arrayBuffer());
+    begin();
+    append(`<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>
+stream
+`);
+    append(bytes);
+    append(`
+endstream
+endobj
+`);
+    const commands = `q ${pw.toFixed(3)} 0 0 ${ph.toFixed(3)} ${((w-pw)/2).toFixed(3)} ${(h-ph-18).toFixed(3)} cm /Im Do Q`;
+    object(`<< /Length ${commands.length} >>
+stream
+${commands}
+endstream`);
+  }
+  const xref = length;
+  append(`xref
+0 ${offsets.length}
+0000000000 65535 f 
+`);
+  offsets.slice(1).forEach(offset => append(`${String(offset).padStart(10, "0")} 00000 n 
+`));
+  append(`trailer
+<< /Size ${offsets.length} /Root 1 0 R >>
+startxref
+${xref}
+%%EOF
+`);
+  return new Blob(parts, {type: "application/pdf"});
+}
+
+export async function exportRideReport(format, map, tracks, markers, summary, charts) {
+  const mapPage = await exportMapImage(map, tracks, markers, summary);
+  const pages = [mapPage];
+  for (const chart of charts) pages.push(await chartPage(chart, mapPage.width));
+  if (format === "pdf") return exportPdf(pages);
+  if (pages.length === 1) return jpeg(mapPage);
+  const combined = document.createElement("canvas");
+  combined.width = mapPage.width;
+  combined.height = pages.reduce((height, page) => height + page.height, 0);
+  const context = combined.getContext("2d");
+  let y = 0;
+  for (const page of pages) {
+    context.drawImage(page, 0, y);
+    y += page.height;
+  }
+  return jpeg(combined);
 }

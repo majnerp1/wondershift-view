@@ -1,5 +1,5 @@
-import { download, exportTrack, exportMapImage } from "./ride-export.js?v=0.1.26";
-import { rideColor } from "./route-map.js?v=0.1.26";
+import { download, exportTrack, exportRideReport } from "./ride-export.js?v=0.1.27";
+import { rideColor } from "./route-map.js?v=0.1.27";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -17,6 +17,7 @@ class WonderShiftViewCard extends HTMLElement {
         button { cursor: pointer; }
         .rides { display: grid; gap: 6px; }
         .rides button { text-align: left; }
+        .rides button.edited-ride { background: color-mix(in srgb, #69aef2 17%, var(--card-background-color, white)); }
         fieldset label { display: inline-flex; align-items: center; margin: 4px 10px 4px 0; }
         canvas { width: 100%; height: 150px; display: block; }
       </style><ha-card><div class="brand"><strong>WonderShift View</strong></div><div class="body"></div></ha-card>`;
@@ -131,7 +132,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.26", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.27", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
@@ -351,6 +352,7 @@ class WonderShiftViewCard extends HTMLElement {
       dot.setAttribute("aria-hidden", "true");
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
       button.prepend(dot);
+      if (ride.edit_id) button.classList.add("edited-ride");
       button.onclick = async () => {
         list.inert = true;
         status.hidden = false;
@@ -647,14 +649,22 @@ class WonderShiftViewCard extends HTMLElement {
       const title = String(this.state.state).split("/").at(-1);
       const status = this.element(this.body, "div");
       status.setAttribute("role", "status");
-      for (const format of ["gpx", "geojson", "jpg"]) {
+      const includeCharts = this.element(this.element(exports, "label"), "input");
+      includeCharts.type = "checkbox";
+      includeCharts.parentElement.append(" Přidat zobrazené grafy");
+      for (const format of ["gpx", "geojson", "jpg", "pdf"]) {
         const button = this.element(exports, "button", `Stáhnout ${format.toUpperCase()}`);
         button.onclick = async () => {
           button.disabled = true;
-          status.textContent = format === "jpg" ? "Připravuji obrázek mapy…" : "";
+          const report = format === "jpg" || format === "pdf";
+          status.textContent = report ? "Připravuji grafický export…" : "";
           try {
-            const blob = format === "jpg"
-              ? await exportMapImage(map.exportMap, tracks, visibleMarkers(), this.display(summary.distance_km, "km"))
+            const blob = report
+              ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), [
+                `Start: ${summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : "—"}`,
+                `Doba: ${this.duration(summary.duration_s)}`,
+                `Délka: ${this.display(summary.distance_km, "km")}`,
+              ], includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
               : exportTrack(format, tracks, samples, title);
             download(blob, `${title.replace(/[^\w.-]/g, "_")}.${format}`);
             status.textContent = "";
