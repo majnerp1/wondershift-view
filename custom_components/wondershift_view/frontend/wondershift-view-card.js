@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.31";
-import { rideColor } from "./route-map.js?v=0.1.31";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.33";
+import { rideColor } from "./route-map.js?v=0.1.33";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -155,7 +155,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.31", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.33", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
@@ -251,14 +251,14 @@ class WonderShiftViewCard extends HTMLElement {
     filters.className = "filters";
     const select = this.element(filters, "select");
     select.setAttribute("aria-label", "Období");
-    for (const [value, label] of Object.entries({all: "Celkem", year: "Rok", month: "Měsíc", week: "Týden", day: "Den"})) {
+    for (const [value, label] of Object.entries({all: "Celkem", year: "Rok", month: "Měsíc", week: "Týden", day: "Den", undated: "Bez časových značek"})) {
       this.element(select, "option", label).value = value;
     }
     select.value = this.filter.period;
     const date = this.element(filters, "input");
     date.type = "date";
     date.value = this.filter.date;
-    date.disabled = select.value === "all";
+    date.disabled = ["all", "undated"].includes(select.value);
     date.setAttribute("aria-label", "Datum v období");
     const update = () => {
       this.filter = {period: select.value, date: date.value || this.dateKey(new Date())};
@@ -279,6 +279,24 @@ class WonderShiftViewCard extends HTMLElement {
         status.textContent = "Archiv se nepodařilo obnovit.";
       } finally { refresh.disabled = false; }
     };
+    const archive = this.state?.attributes.rides || [];
+    const categories = [...new Set(archive.flatMap(ride => ride.categories || [""]))];
+    if (categories.some(Boolean)) {
+      const category = this.element(filters, "select");
+      category.setAttribute("aria-label", "Kategorie tras");
+      this.element(category, "option", "Všechny kategorie").value = "";
+      categories.sort((a, b) => a.localeCompare(b, "cs"));
+      for (const name of categories) {
+        this.element(category, "option", name || "Bez kategorie").value = `folder:${name}`;
+      }
+      const preferred = this.rideCategory || "";
+      category.value = [...category.options].some(option => option.value === preferred) ? preferred : "";
+      this.rideCategory = category.value;
+      category.onchange = () => {
+        this.rideCategory = category.value;
+        this.render();
+      };
+    }
     const criteria = this.rideCriteria ||= {};
     const fields = [
       ["date", "Datum", "date", ride => ride.start_at && this.dateKey(new Date(ride.start_at))],
@@ -286,8 +304,10 @@ class WonderShiftViewCard extends HTMLElement {
       ["duration", "Doba (min)", "number", ride => ride.duration_s == null ? null : ride.duration_s / 60],
       ["speed", "Max. rychlost (km/h)", "number", ride => ride.max_speed_can_kmh ?? ride.max_speed_gps_kmh],
     ];
-    const rides = (this.state?.attributes.rides || []).filter(ride =>
-      this.matches(ride.start_at) && fields.every(([key, , type, read]) => {
+    const rides = archive.filter(ride =>
+      (!this.rideCategory || !categories.some(Boolean) ||
+        (ride.categories || [""]).some(name => `folder:${name}` === this.rideCategory)) &&
+      this.matches(ride) && fields.every(([key, , type, read]) => {
         const from = criteria[key + "From"];
         const to = criteria[key + "To"];
         if (!from && !to) return true;
@@ -442,8 +462,10 @@ class WonderShiftViewCard extends HTMLElement {
     }
   }
 
-  matches(start) {
+  matches(ride) {
     const {period, date} = this.filter;
+    const start = ride.start_at;
+    if (period === "undated") return !(ride.has_timestamps ?? Boolean(start));
     if (period === "all") return true;
     if (!start) return false;
     const day = this.dateKey(new Date(start));
@@ -701,7 +723,7 @@ class WonderShiftViewCard extends HTMLElement {
             const startedAt = summary.start_at ? new Date(summary.start_at) : null;
             const prefix = startedAt && Number.isFinite(startedAt.getTime())
               ? `${this.dateKey(startedAt)}_` : "";
-            const name = report ? `${prefix}${mapOnly ? "mapa-trasy" : "zaznam-trasy"}` : title.replace(/[^\w.-]/g, "_");
+            const name = report ? `${prefix}${mapOnly ? "zaznam-trasy_mapa-a4" : "zaznam-trasy"}` : title.replace(/[^\w.-]/g, "_");
             download(blob, `${name}.${mapOnly ? "pdf" : format}`);
             status.textContent = "";
           } catch (error) {

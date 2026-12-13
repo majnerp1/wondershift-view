@@ -1,4 +1,5 @@
 """Čte export WonderShift a ukládá souhrny do obnovitelného SQLite indexu."""
+from collections import defaultdict, deque
 from contextlib import closing
 from datetime import datetime
 from functools import lru_cache
@@ -134,6 +135,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         root = ElementTree.parse(path).getroot()
         if root.tag.split("}")[-1] != "gpx":
             raise ValueError("Neplatný soubor GPX")
+        segment_number = 1
         for segment in root.findall(".//{*}trkseg"):
             line, profile = [], []
             previous_time = None
@@ -156,9 +158,13 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                             if seconds > 0:
                                 speed = distance(line[-1], coord) * 1000 / seconds
                         samples.append((time, coord, {"gps": {"gps_speed_mps": speed}, "_route_height": height if detail else None}))
+                        if detail:
+                            samples[-1][2]["_editor_point"] = [None, segment_number, len(line) + 1]
                         previous_time = time
                     line.append(coord)
             segments.append(line)
+            if line:
+                segment_number += 1
             if profile:
                 elevation.append(profile)
     if not any(segments):
@@ -214,7 +220,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         near_ends = times and (odo[0][0]-min(times)).total_seconds() <= 30 and (max(times)-odo[-1][0]).total_seconds() <= 30
         if near_ends and (delta > 0 or gps_km < 0.1):
             odo_km = delta
-    summary = {"start_at": start.isoformat() if start else None,
+    summary = {"start_at": start.isoformat() if start else None, "has_timestamps": bool(times),
                "duration_s": (max(times)-min(times)).total_seconds() if len(times) >= 2 else None,
                "distance_gps_km": round(gps_km, 3) if segments else None,
                "distance_km": round(odo_km, 3) if odo_km is not None else (round(gps_km, 3) if segments else None),
@@ -235,6 +241,20 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         label, unit = labels[kind]
         markers.append(feature(key, coord, Název=f"{prefix.title()}. {label}",
                                Hodnota=f"{value:.0f} {unit}" if unit == "km/h" else f"{value:.1f} {unit}"))
+    if path.suffix.lower() == ".geojson" and not any(len(row) > 6 for row in route_points):
+        # Čísla vycházejí z geometrie, kterou používá editor. Vzorky mohou mít jiné pořadí.
+        samples_at = defaultdict(deque)
+        for row in route_points:
+            samples_at[tuple(row[:2])].append(row)
+        for segment, line in enumerate(segments, 1):
+            for index, coord in enumerate(line, 1):
+                matches = samples_at[tuple(coord)]
+                if matches:
+                    row = matches.popleft()
+                else:
+                    row = [*coord, None, None, None, None]
+                    route_points.append(row)
+                row.append([None, segment, index])
     charts["elevation"] = elevation
     tracks = [feature("track", line) for line in segments if len(line) >= 2]
     return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers},
@@ -255,8 +275,13 @@ class Archive:
     def scan(self):
         """Transakčně obnoví změněné soubory. Při výpadku ponechá existující index."""
         folders = [self.root]
-        folders.extend(p for p in self.root.iterdir() if re.fullmatch(r"\d{4}", p.name)
-                       and not p.is_symlink() and p.is_dir())
+        for folder in self.root.iterdir():
+            if folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir():
+                continue
+            folders.append(folder)
+            if not re.fullmatch(r"\d{4}", folder.name):
+                folders.extend(year for year in folder.iterdir()
+                               if re.fullmatch(r"\d{4}", year.name) and not year.is_symlink() and year.is_dir())
         files = {}
         for folder in folders:
             for path in sorted(folder.iterdir()):
@@ -271,7 +296,7 @@ class Archive:
         errors = 0
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
-            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 1
+            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 2
             for key, path in files.items():
                 stat = path.stat()
                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
@@ -285,15 +310,22 @@ class Archive:
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
             if files and not errors and recalculate:
-                db.execute("PRAGMA user_version = 1")
+                db.execute("PRAGMA user_version = 2")
             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
             if files:
                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
         return self.list(), errors
 
+    @staticmethod
+    def category(key):
+        parts = key.split("/")
+        if len(parts) == 1 or re.fullmatch(r"\d{4}", parts[0]):
+            return ""
+        return parts[0]
+
     def list(self):
         with self.connect() as db:
-            rides = [{"id": key, **json.loads(summary)} for key, summary in db.execute("SELECT id,summary FROM rides")]
+            rides = [{"id": key, "categories": [self.category(key)], **json.loads(summary)} for key, summary in db.execute("SELECT id,summary FROM rides")]
         edits = self.read_edits()
         hidden = set()
         for edit in edits.values():
@@ -303,6 +335,7 @@ class Archive:
                 continue
             hidden.update(sources)
             rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
+                          "categories": sorted({self.category(part["ride"]) for part in output["parts"]}),
                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
                           **output["summary"]} for output in outputs)
         rides = [ride for ride in rides if ride["id"] not in hidden]

@@ -56,7 +56,8 @@ export default function (L, Plugin) {
       const lines = [];
       if (editorPoint) {
         const [ride, segment, point] = editorPoint;
-        lines.push(ride, `Segment ${segment} · bod ${point}`);
+        if (ride) lines.push(ride);
+        lines.push(`Segment ${segment} · bod ${point}`);
       }
       if (time) lines.push(new Date(time).toLocaleString("cs-CZ"));
       if (Number.isFinite(canSpeed)) lines.push(`CAN: ${Math.round(canSpeed)} km/h`);

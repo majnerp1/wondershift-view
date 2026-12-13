@@ -1,6 +1,8 @@
-# WonderShift View 0.1.31
+# WonderShift View 0.1.33
 
-Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
+WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+
+Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
 
 ## První instalace
 
@@ -15,7 +17,7 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.31`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.33`.
 
 ## Archiv a mapa
 
@@ -54,7 +56,7 @@ Detail jízdy zobrazí popisek při najetí na běžný bod trasy a při klepnut
 
 ### Export jízdy
 
-Tlačítko **Mapa A4 · PDF** vytvoří samostatnou tiskovou mapu celé trasy se zapnutými značkami. Orientace A4 se vybere podle toho, jak se trasa vejde do mapy. Dlaždice se načítají znovu podle výřezu pro tisk. Souhrn jízdy je v úzkém záhlaví. Při nedostupnosti zvolených dlaždic se použije OpenStreetMap nebo neutrální pozadí.
+Tlačítko **Mapa A4 · PDF** vytvoří samostatnou tiskovou mapu celé trasy se zapnutými značkami. Orientace A4 se vybere podle toho, jak se trasa vejde do mapy. Dlaždice se načítají znovu podle výřezu pro tisk. Souhrn jízdy je v úzkém záhlaví s malým logem. Trasa je červená bez obrysu. Název souboru má podobu `2026-12-11_zaznam-trasy_mapa-a4.pdf`. Při nedostupnosti zvolených dlaždic se použije OpenStreetMap nebo neutrální pozadí.
 
 V detailu jízdy s trasou jsou tlačítka GPX, GeoJSON, JPG a PDF. GPX a GeoJSON
 vytvářejí nový soubor ze zobrazených dat a zachovají oddělené segmenty.
@@ -80,3 +82,10 @@ V editoru lze otevřít náhled celé zdrojové jízdy. Po najetí nebo klepnut�
 Upravené jízdy jsou v seznamu světle modře podbarvené. Grafický export nabízí JPG a PDF. Volba **Přidat zobrazené grafy** použije právě zaškrtnuté grafy. V JPG jsou pod mapou, v PDF má mapa a každý graf vlastní stránku.
 
 JPG a první strana PDF mají nad mapou záhlaví WonderShift s logem a datem vytvoření exportu.
+
+
+### Kategorie archivu
+
+View načte GPX a GeoJSON z kořene archivu, ze stávajících ročních složek a z pojmenovaných kategorií, například `rides/Moto`, `rides/Kolo` či `rides/Pěšky`. V kategoriích lze soubory uložit přímo nebo do roční podsložky, například `rides/Moto/2026`. Výběr kategorie v Knize jízd se vytvoří podle načtených souborů.
+
+Volba **Bez časových značek** zobrazí trasy bez časů ve vzorcích, včetně souborů s datem uvedeným jen v názvu. Původní archiv lze používat zároveň s novými kategoriemi. Uložené úpravy odkazují na cestu zdrojového souboru v archivu. Přesun zdrojových souborů tyto odkazy nepřepisuje.

@@ -157,11 +157,13 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
       if (i) context.lineTo(x, y);
       else context.moveTo(x, y);
     });
-    context.lineWidth = 6;
-    context.strokeStyle = "#fff";
-    context.stroke();
+    if (!print) {
+      context.lineWidth = 6;
+      context.strokeStyle = "#fff";
+      context.stroke();
+    }
     context.lineWidth = 3;
-    context.strokeStyle = color;
+    context.strokeStyle = print ? "#d82129" : color;
     context.stroke();
   }
   for (const {geometry, properties} of markers) {
@@ -318,10 +320,14 @@ ${xref}
   return new Blob(parts, {type: "application/pdf"});
 }
 
-async function addReportHeader(mapPage, exportedAt) {
+function loadReportLogo() {
   const logoUrl = new URL("./export-logo.png", import.meta.url);
   logoUrl.search = new URL(import.meta.url).search;
-  const logo = await loadImage(logoUrl.href).catch(() => null);
+  return loadImage(logoUrl.href).catch(() => null);
+}
+
+async function addReportHeader(mapPage, exportedAt) {
+  const logo = await loadReportLogo();
   const canvas = document.createElement("canvas");
   const scale = Math.max(1, Math.min(3, mapPage.width / 420));
   const header = Math.round(66 * scale);
@@ -457,7 +463,10 @@ export async function exportRoutePdf(base, tracks, markers, summary) {
   context.fillRect(0, 0, width, header);
   context.fillStyle = "#14222d";
   context.font = "18px sans-serif";
-  context.fillText(["WonderShift", ...summary].join("  ·  "), 10, 20, width - 20);
+  const logo = await loadReportLogo();
+  if (logo) context.drawImage(logo, 8, 3, 22, 22);
+  const textStart = logo ? 36 : 10;
+  context.fillText(["WonderShift", ...summary].join("  ·  "), textStart, 20, width - textStart - 10);
   context.drawImage(mapImage, 0, header, width, height);
   return exportPdf([page], landscape);
 }
