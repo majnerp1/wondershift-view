@@ -437,6 +437,24 @@ export async function exportRoutePdf(base, tracks, markers, summary) {
     return {x: x * scale - left, y: y * scale - top};
   };
   const tiles = layer => {
+    if (layer.type === "wms") {
+      const world = 2 * Math.PI * 6378137;
+      const west = (left / scale - 0.5) * world;
+      const east = ((left + width) / scale - 0.5) * world;
+      const north = (0.5 - top / scale) * world;
+      const south = (0.5 - (top + height) / scale) * world;
+      const url = new URL(layer.url, document.baseURI);
+      const params = {
+        SERVICE: "WMS", REQUEST: "GetMap", VERSION: "1.1.1", LAYERS: layer.layers,
+        STYLES: "", FORMAT: "image/png", SRS: "EPSG:3857", BBOX: [west, south, east, north].join(","),
+        WIDTH: width, HEIGHT: height,
+      };
+      for (const key of [...url.searchParams.keys()]) {
+        if (Object.hasOwn(params, key.toUpperCase())) url.searchParams.delete(key);
+      }
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+      return [{url: url.href, x: 0, y: 0, width, height}];
+    }
     const z = Math.max(layer.minNativeZoom || 0,
       Math.min(layer.maxNativeZoom || 19, Math.floor(Math.log2(scale / 256))));
     const count = 2 ** z;

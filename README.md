@@ -1,4 +1,4 @@
-# WonderShift View 0.1.33
+# WonderShift View 0.1.35
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
@@ -17,7 +17,7 @@ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, napří
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.33`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.35`.
 
 ## Archiv a mapa
 
@@ -54,6 +54,12 @@ Kniha jízd nabízí pod mapou rozsahy data, vzdálenosti, doby a maximální ry
 
 Detail jízdy zobrazí popisek při najetí na běžný bod trasy a při klepnutí na mobilu, podle dostupnosti s časem, rychlostí a výškou.
 
+### Vlastní mapový podklad
+
+Ve vizuálním editoru karty vyber typ podkladu a doplň název, URL a zdroj mapy. Pro WMS zadej základní URL služby a technický název vrstvy. Služba musí podporovat WMS 1.1.1 s EPSG:3857. Pro WMTS / XYZ zadej šablonu URL pro dlaždice Web Mercator s úrovní zoomu, sloupcem a řádkem. Karta přijímá zástupné hodnoty `{z}/{x}/{y}` nebo `{TileMatrix}/{TileCol}/{TileRow}` v pořadí vyžadovaném službou. Matice musí odpovídat číslování XYZ. Adresa GetCapabilities sama o sobě nestačí.
+
+Podklad se objeví ve výběru map. Aby se dlaždice promítly i do tisku, server musí povolit načítání obrázků přes CORS. Když se vybraný podklad nepodaří použít, export zkusí OpenStreetMap a pak vykreslí trasu na neutrálním pozadí.
+
 ### Export jízdy
 
 Tlačítko **Mapa A4 · PDF** vytvoří samostatnou tiskovou mapu celé trasy se zapnutými značkami. Orientace A4 se vybere podle toho, jak se trasa vejde do mapy. Dlaždice se načítají znovu podle výřezu pro tisk. Souhrn jízdy je v úzkém záhlaví s malým logem. Trasa je červená bez obrysu. Název souboru má podobu `2026-12-11_zaznam-trasy_mapa-a4.pdf`. Při nedostupnosti zvolených dlaždic se použije OpenStreetMap nebo neutrální pozadí.
@@ -86,6 +92,6 @@ JPG a první strana PDF mají nad mapou záhlaví WonderShift s logem a datem vy
 
 ### Kategorie archivu
 
-View načte GPX a GeoJSON z kořene archivu, ze stávajících ročních složek a z pojmenovaných kategorií, například `rides/Moto`, `rides/Kolo` či `rides/Pěšky`. V kategoriích lze soubory uložit přímo nebo do roční podsložky, například `rides/Moto/2026`. Výběr kategorie v Knize jízd se vytvoří podle načtených souborů.
+View načte GPX a GeoJSON z kořene archivu, ze stávajících ročních složek a z pojmenovaných kategorií, například `rides/Moto`, `rides/Kolo` či `rides/Pěšky`. V kategoriích lze soubory uložit přímo nebo do roční podsložky, například `rides/Moto/2026`. Výběr kategorie v Knize jízd se vytvoří podle načtených souborů. Prohlížeč si pamatuje poslední zvolenou kategorii. Pokud v archivu chybí, zobrazí všechny kategorie.
 
 Volba **Bez časových značek** zobrazí trasy bez časů ve vzorcích, včetně souborů s datem uvedeným jen v názvu. Původní archiv lze používat zároveň s novými kategoriemi. Uložené úpravy odkazují na cestu zdrojového souboru v archivu. Přesun zdrojových souborů tyto odkazy nepřepisuje.

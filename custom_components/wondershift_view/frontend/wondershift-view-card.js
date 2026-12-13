@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.33";
-import { rideColor } from "./route-map.js?v=0.1.33";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.35";
+import { rideColor } from "./route-map.js?v=0.1.35";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -116,7 +116,7 @@ class WonderShiftViewCard extends HTMLElement {
           tap_action: {action: "none"}});
       }
       const mapConfig = this.config.map_card || {};
-      const {mapy_api_key: apiKey, base_maps: extraMaps, ...options} = mapConfig;
+      const {mapy_api_key: apiKey, base_maps: extraMaps, custom_basemap: customBase, ...options} = mapConfig;
       const osm = {name: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxNativeZoom: 19};
@@ -144,6 +144,19 @@ class WonderShiftViewCard extends HTMLElement {
         }
       }
       if (Array.isArray(extraMaps)) basemaps.push(...extraMaps.filter(item => item?.name && item.url && item.attribution));
+      if (customBase?.name && customBase.url && customBase.attribution) {
+        const credit = document.createElement("span");
+        credit.textContent = customBase.attribution;
+        if (customBase.type === "wms" && customBase.layers) {
+          basemaps.push({...customBase, attribution: credit.innerHTML});
+        } else if (customBase.type === "wmts") {
+          const url = customBase.url.replaceAll("{TileMatrix}", "{z}")
+            .replaceAll("{TileCol}", "{x}").replaceAll("{TileRow}", "{y}");
+          if (["{z}", "{x}", "{y}"].every(token => url.includes(token))) {
+            basemaps.push({...customBase, url, attribution: credit.innerHTML});
+          }
+        }
+      }
       const mapHost = document.createElement("div");
       const showMap = (base) => {
         host.exportMap = null;
@@ -155,10 +168,15 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.33", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.35", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
-          tile_layer_url: base?.url ?? options.tile_layer_url,
+          ...(base?.type === "wms" ? {vector_style: false} : {}),
+          tile_layer_url: base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
+          wms: base?.type === "wms" ? [{
+            name: base.name, url: base.url, visible: true,
+            options: {layers: base.layers, version: "1.1.1", format: "image/png", attribution: base.attribution},
+          }] : options.wms,
           tile_layer_attribution: base?.attribution ?? options.tile_layer_attribution,
           tile_layers: base ? [] : options.tile_layers,
           tile_layer_options: {referrerPolicy: "strict-origin", ...options.tile_layer_options,
@@ -281,6 +299,8 @@ class WonderShiftViewCard extends HTMLElement {
     };
     const archive = this.state?.attributes.rides || [];
     const categories = [...new Set(archive.flatMap(ride => ride.categories || [""]))];
+    const categoryKey = "wondershift-view-category";
+    let selectedCategory = "";
     if (categories.some(Boolean)) {
       const category = this.element(filters, "select");
       category.setAttribute("aria-label", "Kategorie tras");
@@ -289,11 +309,11 @@ class WonderShiftViewCard extends HTMLElement {
       for (const name of categories) {
         this.element(category, "option", name || "Bez kategorie").value = `folder:${name}`;
       }
-      const preferred = this.rideCategory || "";
+      const preferred = localStorage.getItem(categoryKey) || "";
       category.value = [...category.options].some(option => option.value === preferred) ? preferred : "";
-      this.rideCategory = category.value;
+      selectedCategory = category.value;
       category.onchange = () => {
-        this.rideCategory = category.value;
+        localStorage.setItem(categoryKey, category.value);
         this.render();
       };
     }
@@ -305,8 +325,8 @@ class WonderShiftViewCard extends HTMLElement {
       ["speed", "Max. rychlost (km/h)", "number", ride => ride.max_speed_can_kmh ?? ride.max_speed_gps_kmh],
     ];
     const rides = archive.filter(ride =>
-      (!this.rideCategory || !categories.some(Boolean) ||
-        (ride.categories || [""]).some(name => `folder:${name}` === this.rideCategory)) &&
+      (!selectedCategory ||
+        (ride.categories || [""]).some(name => `folder:${name}` === selectedCategory)) &&
       this.matches(ride) && fields.every(([key, , type, read]) => {
         const from = criteria[key + "From"];
         const to = criteria[key + "To"];
@@ -851,6 +871,14 @@ class WonderShiftViewEditor extends HTMLElement {
     this.innerHTML = `
       <label>Zobrazení <select><option value="book">Kniha jízd</option><option value="detail">Analýza</option></select></label>
       <label>Výška mapy <input type="number" min="1" step="1" placeholder="5"></label>
+      <fieldset>
+        <legend>Vlastní mapový podklad</legend>
+        <label>Typ <select name="type"><option value="">Vypnuto</option><option value="wms">WMS</option><option value="wmts">WMTS / XYZ</option></select></label>
+        <label>Název <input name="name"></label>
+        <label>URL <input name="url"></label>
+        <label>Vrstva WMS <input name="layers"></label>
+        <label>Zdroj mapy <input name="attribution"></label>
+      </fieldset>
     `;
     const select = this.querySelector("select");
     const height = this.querySelector("input");
@@ -860,6 +888,22 @@ class WonderShiftViewEditor extends HTMLElement {
     select.value = config.mode || "book";
     height.value = Number.isFinite(config.map_card?.card_size) ? config.map_card.card_size : "";
     select.onchange = () => emit({...this.config, mode: select.value});
+    const fields = [...this.querySelectorAll("fieldset [name]")];
+    const type = fields[0];
+    const layers = this.querySelector('[name="layers"]');
+    const syncFields = () => {
+      for (const field of fields.slice(1)) field.closest("label").hidden =
+        !type.value || (field === layers && type.value !== "wms");
+    };
+    for (const field of fields) {
+      field.value = config.map_card?.custom_basemap?.[field.name] || "";
+      field.onchange = () => {
+        syncFields();
+        const custom = Object.fromEntries(fields.map(input => [input.name, input.value.trim()]));
+        emit({...this.config, map_card: {...this.config.map_card, custom_basemap: custom}});
+      };
+    }
+    syncFields();
     height.onchange = () => {
       if (!height.checkValidity()) return;
       const map = {...this.config.map_card};
