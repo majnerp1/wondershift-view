@@ -57,9 +57,9 @@ async function drawTiles(context, tiles) {
   tiles.forEach(({x, y, width, height}, i) => context.drawImage(images[i], x, y, width, height));
 }
 
-export async function exportMapImage(map, tracks, markers, summary) {
-  const width = map?.getSize().x || 1000;
-  const height = map?.getSize().y || 600;
+export async function exportMapImage(map, tracks, markers, summary, print) {
+  const width = print?.width || map?.getSize().x || 1000;
+  const height = print?.height || map?.getSize().y || 600;
   const zoom = map?.getZoom();
   const canvas = document.createElement("canvas");
   canvas.width = width * 2;
@@ -74,7 +74,24 @@ export async function exportMapImage(map, tracks, markers, summary) {
   let source = "Bez mapového podkladu";
   let logos = [];
   const container = map?.getContainer();
-  if (container && map.options.crs?.code === "EPSG:3857") {
+  if (print) {
+    for (const base of [print.base, OSM]) {
+      if (!base) continue;
+      try {
+        const attribution = document.createElement("div");
+        attribution.innerHTML = base.attribution || "";
+        const credit = attribution.textContent.trim();
+        if (!credit) continue;
+        const images = await Promise.all([...attribution.querySelectorAll("img")].map(img => loadImage(img.src)));
+        await drawTiles(context, print.tiles(base));
+        source = credit;
+        logos = images;
+        break;
+      } catch {
+        clear();
+      }
+    }
+  } else if (container && map.options.crs?.code === "EPSG:3857") {
     const rect = container.getBoundingClientRect();
     const tiles = [];
     map.eachLayer(layer => {
@@ -129,10 +146,10 @@ export async function exportMapImage(map, tracks, markers, summary) {
   const latitudeScale = Math.max(0.05, Math.cos((bounds[1] + bounds[3]) * Math.PI / 360));
   const scale = Math.min((width - 64) / Math.max(1e-8, (bounds[2] - bounds[0]) * latitudeScale),
     (height - 88) / Math.max(1e-8, bounds[3] - bounds[1]));
-  const point = ([lon, lat]) => map ? map.latLngToContainerPoint([lat, lon]) : {
+  const point = print?.point || (([lon, lat]) => map ? map.latLngToContainerPoint([lat, lon]) : {
     x: width / 2 + (lon - (bounds[0] + bounds[2]) / 2) * latitudeScale * scale,
     y: height / 2 - (lat - (bounds[1] + bounds[3]) / 2) * scale,
-  };
+  });
   for (const {points, color} of tracks) {
     context.beginPath();
     points.forEach((coords, i) => {
@@ -172,12 +189,14 @@ export async function exportMapImage(map, tracks, markers, summary) {
     context.fill(new Path2D(icon), "evenodd");
     context.restore();
   }
-  context.font = "bold 13px sans-serif";
-  const summaryWidth = Math.min(width - 16, Math.max(...summary.map(line => context.measureText(line).width)) + 20);
-  context.fillStyle = "rgba(227, 239, 249, .88)";
-  context.fillRect(8, 8, summaryWidth, summary.length * 18 + 10);
-  context.fillStyle = "#14222d";
-  summary.forEach((line, i) => context.fillText(line, 18, 26 + i * 18, summaryWidth - 20));
+  if (!print) {
+    context.font = "bold 13px sans-serif";
+    const summaryWidth = Math.min(width - 16, Math.max(...summary.map(line => context.measureText(line).width)) + 20);
+    context.fillStyle = "rgba(227, 239, 249, .88)";
+    context.fillRect(8, 8, summaryWidth, summary.length * 18 + 10);
+    context.fillStyle = "#14222d";
+    summary.forEach((line, i) => context.fillText(line, 18, 26 + i * 18, summaryWidth - 20));
+  }
   context.font = "11px sans-serif";
   const logoWidth = logos.reduce((total, image) => total + 30 * image.width / image.height + 6, 0);
   const footerWidth = Math.min(width, logoWidth + context.measureText(source).width + 12);
@@ -236,7 +255,7 @@ async function chartPage(svg, width) {
 const A4 = {width: 595, height: 842, margin: 18};
 
 // Každý připravený snímek se vloží jako jedna stránka A4 na výšku.
-export async function exportPdf(pages) {
+export async function exportPdf(pages, landscape = false) {
   const encoder = new TextEncoder();
   const parts = [];
   const offsets = [0];
@@ -261,7 +280,8 @@ endobj
   object(`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${3 + 3*i} 0 R`).join(" ")}] >>`);
   for (const page of pages) {
     const pageId = offsets.length;
-    const {width: w, height: h, margin} = A4;
+    const [w, h] = landscape ? [A4.height, A4.width] : [A4.width, A4.height];
+    const {margin} = A4;
     const scale = Math.min((w - 2 * margin) / page.width, (h - 2 * margin) / page.height);
     const pw = page.width * scale;
     const ph = page.height * scale;
@@ -369,4 +389,75 @@ export async function exportRideReport(format, map, tracks, markers, summary, ch
   }
   pages.push(stackImages(group, width));
   return exportPdf(pages);
+}
+
+const OSM = {
+  url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  attribution: "© OpenStreetMap contributors",
+  maxNativeZoom: 19,
+};
+
+function project([lon, lat]) {
+  const phi = Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 180;
+  return [(lon + 180) / 360, (1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2];
+}
+
+export async function exportRoutePdf(base, tracks, markers, summary) {
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  const coordinates = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
+  for (const coordinatesPair of coordinates) {
+    const [x, y] = project(coordinatesPair);
+    bounds[0] = Math.min(bounds[0], x);
+    bounds[1] = Math.min(bounds[1], y);
+    bounds[2] = Math.max(bounds[2], x);
+    bounds[3] = Math.max(bounds[3], y);
+  }
+  if (!coordinates.length) throw new Error("Trasa je prázdná.");
+  const center = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
+  const header = 28;
+  const layouts = [false, true].map(landscape => {
+    const [w, h] = landscape ? [A4.height, A4.width] : [A4.width, A4.height];
+    const width = 2 * (w - 2 * A4.margin);
+    const height = 2 * (h - 2 * A4.margin) - header;
+    const scale = Math.min((width - 72) / Math.max(1e-8, bounds[2] - bounds[0]),
+      (height - 100) / Math.max(1e-8, bounds[3] - bounds[1]), 256 * 2 ** 21);
+    return {landscape, width, height, scale};
+  });
+  const {landscape, width, height, scale} = layouts[1].scale > layouts[0].scale ? layouts[1] : layouts[0];
+  const left = center[0] * scale - width / 2;
+  const top = center[1] * scale - (height - 34) / 2;
+  const point = coords => {
+    const [x, y] = project(coords);
+    return {x: x * scale - left, y: y * scale - top};
+  };
+  const tiles = layer => {
+    const z = Math.max(layer.minNativeZoom || 0,
+      Math.min(layer.maxNativeZoom || 19, Math.floor(Math.log2(scale / 256))));
+    const count = 2 ** z;
+    const step = scale / count;
+    const result = [];
+    for (let y = Math.max(0, Math.floor(top / step)); y < count && y * step < top + height; y++) {
+      for (let x = Math.floor(left / step); x * step < left + width; x++) {
+        const column = ((x % count) + count) % count;
+        const url = layer.url.replaceAll("{z}", z).replaceAll("{y}", y)
+          .replaceAll("{x}", column).replaceAll("{s}", "a").replaceAll("{r}", "");
+        if (url.includes("{") || result.length >= 96) throw new Error("Podklad nelze připravit k tisku.");
+        result.push({url, x: x * step - left, y: y * step - top, width: step, height: step});
+      }
+    }
+    return result;
+  };
+  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point});
+  const page = document.createElement("canvas");
+  page.width = mapImage.width;
+  page.height = mapImage.height + 2 * header;
+  const context = page.getContext("2d");
+  context.scale(2, 2);
+  context.fillStyle = "#eaf3f8";
+  context.fillRect(0, 0, width, header);
+  context.fillStyle = "#14222d";
+  context.font = "18px sans-serif";
+  context.fillText(["WonderShift", ...summary].join("  ·  "), 10, 20, width - 20);
+  context.drawImage(mapImage, 0, header, width, height);
+  return exportPdf([page], landscape);
 }

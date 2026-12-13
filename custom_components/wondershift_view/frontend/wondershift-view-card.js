@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport } from "./ride-export.js?v=0.1.29";
-import { rideColor } from "./route-map.js?v=0.1.29";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.31";
+import { rideColor } from "./route-map.js?v=0.1.31";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -12,6 +12,10 @@ class WonderShiftViewCard extends HTMLElement {
         .body { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
         .brand { display: flex; align-items: center; gap: 12px; padding: 16px 16px 0; font-size: 20px; }
         .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .map-controls { display: flex; align-items: end; gap: 8px; }
+        .map-controls label { display: grid; min-width: 0; gap: 4px; }
+        .map-controls select { max-width: 100%; }
+        .map-controls a { flex-shrink: 0; padding-block: 8px; }
         button, select, input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
           border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; }
         button { cursor: pointer; }
@@ -124,6 +128,7 @@ class WonderShiftViewCard extends HTMLElement {
       }, {
         name: "ČÚZK – Ortofoto ČR",
         url: "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
+        minNativeZoom: 6,
         attribution: '© <a href="https://geoportal.cuzk.gov.cz/">ČÚZK</a>',
         maxNativeZoom: 20,
       }];
@@ -142,11 +147,15 @@ class WonderShiftViewCard extends HTMLElement {
       const mapHost = document.createElement("div");
       const showMap = (base) => {
         host.exportMap = null;
+        host.exportBase = base || (options.tile_layer_url ? {
+          url: options.tile_layer_url, attribution: options.tile_layer_attribution,
+          ...options.tile_layer_options,
+        } : null);
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.29", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.31", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
@@ -159,10 +168,11 @@ class WonderShiftViewCard extends HTMLElement {
         mapHost.replaceChildren(card);
       };
       const controls = document.createElement("div");
-      controls.className = "filters";
+      controls.className = "map-controls";
       const label = this.element(controls, "label", "Mapový podklad ");
       const select = this.element(label, "select");
-      const account = this.element(controls, "a", "Můj účet Mapy.com");
+      const account = this.element(controls, "a", "Účet");
+      account.setAttribute("aria-label", "Můj účet Mapy.com");
       account.href = "https://developer.mapy.com/account/";
       account.target = "_blank";
       account.rel = "noopener noreferrer";
@@ -670,25 +680,29 @@ class WonderShiftViewCard extends HTMLElement {
       const includeCharts = this.element(this.element(exports, "label"), "input");
       includeCharts.type = "checkbox";
       includeCharts.parentElement.append(" Přidat zobrazené grafy");
-      for (const format of ["gpx", "geojson", "jpg", "pdf"]) {
-        const button = this.element(exports, "button", `Stáhnout ${format.toUpperCase()}`);
+      for (const format of ["gpx", "geojson", "jpg", "pdf", "map-pdf"]) {
+        const button = this.element(exports, "button", format === "map-pdf" ? "Mapa A4 · PDF" : `Stáhnout ${format.toUpperCase()}`);
         button.onclick = async () => {
           button.disabled = true;
-          const report = format === "jpg" || format === "pdf";
+          const mapOnly = format === "map-pdf";
+          const report = format === "jpg" || format === "pdf" || mapOnly;
           status.textContent = report ? "Připravuji grafický export…" : "";
           try {
-            const blob = report
-              ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), [
-                `Start: ${summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : "—"}`,
-                `Doba: ${this.duration(summary.duration_s)}`,
-                `Délka: ${this.display(summary.distance_km, "km")}`,
-              ], includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
-              : exportTrack(format, tracks, samples, title);
+            const lines = [
+              `Start: ${summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : "—"}`,
+              `Doba: ${this.duration(summary.duration_s)}`,
+              `Délka: ${this.display(summary.distance_km, "km")}`,
+            ];
+            const blob = mapOnly
+              ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines)
+              : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
+                includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
+                : exportTrack(format, tracks, samples, title);
             const startedAt = summary.start_at ? new Date(summary.start_at) : null;
             const prefix = startedAt && Number.isFinite(startedAt.getTime())
               ? `${this.dateKey(startedAt)}_` : "";
-            const name = report ? `${prefix}zaznam-trasy` : title.replace(/[^\w.-]/g, "_");
-            download(blob, `${name}.${format}`);
+            const name = report ? `${prefix}${mapOnly ? "mapa-trasy" : "zaznam-trasy"}` : title.replace(/[^\w.-]/g, "_");
+            download(blob, `${name}.${mapOnly ? "pdf" : format}`);
             status.textContent = "";
           } catch (error) {
             console.warn("WonderShift View: export", error);
@@ -812,12 +826,28 @@ class WonderShiftViewCard extends HTMLElement {
 class WonderShiftViewEditor extends HTMLElement {
   setConfig(config) {
     this.config = config;
-    this.innerHTML = '<label>Zobrazení <select><option value="book">Kniha jízd</option><option value="detail">Analýza</option></select></label>';
+    this.innerHTML = `
+      <label>Zobrazení <select><option value="book">Kniha jízd</option><option value="detail">Analýza</option></select></label>
+      <label>Výška mapy <input type="number" min="1" step="1" placeholder="5"></label>
+    `;
     const select = this.querySelector("select");
-    select.value = config.mode || "book";
-    select.onchange = () => this.dispatchEvent(new CustomEvent("config-changed", {
-      detail: {config: {...this.config, mode: select.value}}, bubbles: true, composed: true
+    const height = this.querySelector("input");
+    const emit = next => this.dispatchEvent(new CustomEvent("config-changed", {
+      detail: {config: next}, bubbles: true, composed: true,
     }));
+    select.value = config.mode || "book";
+    height.value = Number.isFinite(config.map_card?.card_size) ? config.map_card.card_size : "";
+    select.onchange = () => emit({...this.config, mode: select.value});
+    height.onchange = () => {
+      if (!height.checkValidity()) return;
+      const map = {...this.config.map_card};
+      if (height.value === "") delete map.card_size;
+      else map.card_size = height.valueAsNumber;
+      const next = {...this.config};
+      if (Object.keys(map).length) next.map_card = map;
+      else delete next.map_card;
+      emit(next);
+    };
   }
 }
 
