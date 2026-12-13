@@ -200,12 +200,16 @@ function jpeg(canvas) {
 }
 
 async function chartPage(svg, width) {
-  const size = svg.getBoundingClientRect();
+  const size = {width: 640, height: 190};
   const clone = svg.cloneNode(true);
-  clone.setAttribute("width", Math.round(size.width));
-  clone.setAttribute("height", Math.round(size.height));
-  clone.style.width = `${Math.round(size.width)}px`;
-  clone.style.height = `${Math.round(size.height)}px`;
+  clone.setAttribute("width", size.width);
+  clone.setAttribute("height", size.height);
+  clone.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
+  clone.style.width = `${size.width}px`;
+  clone.style.height = `${size.height}px`;
+  const plot = clone.querySelector("svg");
+  plot.style.removeProperty("width");
+  plot.setAttribute("width", size.width - 82);
   clone.style.cssText += ";color:#14222d;font-family:sans-serif;--primary-color:#0277bd;--divider-color:#d4dce4";
   const markup = new XMLSerializer().serializeToString(clone);
   const url = URL.createObjectURL(new Blob([markup], {type: "image/svg+xml;charset=utf-8"}));
@@ -229,7 +233,9 @@ async function chartPage(svg, width) {
   }
 }
 
-// Každý snímek tvoří jednu stránku A4. JPEG se vloží přímo bez knihovny a bez dalšího kódování.
+const A4 = {width: 595, height: 842, margin: 18};
+
+// Každý připravený snímek se vloží jako jedna stránka A4 na výšku.
 export async function exportPdf(pages) {
   const encoder = new TextEncoder();
   const parts = [];
@@ -255,9 +261,8 @@ endobj
   object(`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${3 + 3*i} 0 R`).join(" ")}] >>`);
   for (const page of pages) {
     const pageId = offsets.length;
-    const landscape = page.width > page.height;
-    const [w, h] = landscape ? [842, 595] : [595, 842];
-    const scale = Math.min((w - 36) / page.width, (h - 36) / page.height);
+    const {width: w, height: h, margin} = A4;
+    const scale = Math.min((w - 2 * margin) / page.width, (h - 2 * margin) / page.height);
     const pw = page.width * scale;
     const ph = page.height * scale;
     object(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im ${pageId+1} 0 R >> >> /Contents ${pageId+2} 0 R >>`);
@@ -271,7 +276,7 @@ stream
 endstream
 endobj
 `);
-    const commands = `q ${pw.toFixed(3)} 0 0 ${ph.toFixed(3)} ${((w-pw)/2).toFixed(3)} ${(h-ph-18).toFixed(3)} cm /Im Do Q`;
+    const commands = `q ${pw.toFixed(3)} 0 0 ${ph.toFixed(3)} ${((w-pw)/2).toFixed(3)} ${(h-ph-margin).toFixed(3)} cm /Im Do Q`;
     object(`<< /Length ${commands.length} >>
 stream
 ${commands}
@@ -324,22 +329,44 @@ async function addReportHeader(mapPage, exportedAt) {
   return canvas;
 }
 
+function stackImages(images, width) {
+  const height = image => Math.round(image.height * width / image.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = images.reduce((sum, image) => sum + height(image), 0);
+  const context = canvas.getContext("2d");
+  let y = 0;
+  for (const image of images) {
+    const imageHeight = height(image);
+    context.drawImage(image, 0, y, width, imageHeight);
+    y += imageHeight;
+  }
+  return canvas;
+}
+
 export async function exportRideReport(format, map, tracks, markers, summary, charts) {
   const exportedAt = new Date();
   const mapImage = await exportMapImage(map, tracks, markers, summary);
   const mapPage = await addReportHeader(mapImage, exportedAt);
-  const pages = [mapPage];
-  for (const chart of charts) pages.push(await chartPage(chart, mapPage.width));
-  if (format === "pdf") return exportPdf(pages);
-  if (pages.length === 1) return jpeg(mapPage);
-  const combined = document.createElement("canvas");
-  combined.width = mapPage.width;
-  combined.height = pages.reduce((height, page) => height + page.height, 0);
-  const context = combined.getContext("2d");
-  let y = 0;
-  for (const page of pages) {
-    context.drawImage(page, 0, y);
-    y += page.height;
+  const width = Math.max(1000, Math.min(1600, mapPage.width));
+  const images = [mapPage];
+  for (const chart of charts) images.push(await chartPage(chart, width));
+  if (format !== "pdf") return jpeg(images.length === 1 ? mapPage : stackImages(images, width));
+
+  const maxHeight = width * (A4.height - 2 * A4.margin) / (A4.width - 2 * A4.margin);
+  const pages = [];
+  let group = [];
+  let height = 0;
+  for (const image of images) {
+    const imageHeight = Math.round(image.height * width / image.width);
+    if (group.length && height + imageHeight > maxHeight) {
+      pages.push(stackImages(group, width));
+      group = [];
+      height = 0;
+    }
+    group.push(image);
+    height += imageHeight;
   }
-  return jpeg(combined);
+  pages.push(stackImages(group, width));
+  return exportPdf(pages);
 }

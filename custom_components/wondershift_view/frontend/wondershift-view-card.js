@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport } from "./ride-export.js?v=0.1.28";
-import { rideColor } from "./route-map.js?v=0.1.28";
+import { download, exportTrack, exportRideReport } from "./ride-export.js?v=0.1.29";
+import { rideColor } from "./route-map.js?v=0.1.29";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -18,12 +18,13 @@ class WonderShiftViewCard extends HTMLElement {
         .rides { display: grid; gap: 6px; }
         .rides button { text-align: left; }
         .rides button.edited-ride { background: color-mix(in srgb, #69aef2 17%, var(--card-background-color, white)); }
+        .rides button.remainder-ride { background: color-mix(in srgb, #f8a552 21%, var(--card-background-color, white)); }
         fieldset label { display: inline-flex; align-items: center; margin: 4px 10px 4px 0; }
         canvas { width: 100%; height: 150px; display: block; }
       </style><ha-card><div class="brand"><strong>WonderShift View</strong></div><div class="body"></div></ha-card>`;
     this.body = this.shadowRoot.querySelector(".body");
-    this.filter = JSON.parse(sessionStorage.getItem("wondershift-period") || "null")
-      || {period: "all", date: this.dateKey(new Date())};
+    this.filter = {period: localStorage.getItem("wondershift-view-period") || "all",
+      date: this.dateKey(new Date())};
   }
 
   async renderMap(host, tracks, markers = [], routePoints = []) {
@@ -115,12 +116,25 @@ class WonderShiftViewCard extends HTMLElement {
       const osm = {name: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxNativeZoom: 19};
-      const basemaps = [osm];
+      const basemaps = [osm, {
+        name: "Satelitní – svět (EOX)",
+        url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
+        attribution: '<a href="https://cloudless.eox.at">EOxCloudless</a> by <a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017) · CC BY 4.0',
+        maxNativeZoom: 14,
+      }, {
+        name: "ČÚZK – Ortofoto ČR",
+        url: "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
+        attribution: '© <a href="https://geoportal.cuzk.gov.cz/">ČÚZK</a>',
+        maxNativeZoom: 20,
+      }];
+      const customMap = options.tile_layer_url || options.tile_layers?.length
+        ? {name: "Vlastní podklad"} : null;
+      if (customMap) basemaps.push(customMap);
       if (apiKey) {
         const attribution = '<a href="https://mapy.com/"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" style="height:30px"></a> ' +
           '<a href="https://api.mapy.com/copyright">© Seznam.cz a.s. and others</a>';
         for (const [id, name] of [["basic", "Silniční"], ["outdoor", "Turistická"], ["aerial", "Letecká"], ["winter", "Zimní"]]) {
-          basemaps.push({name: `Mapy.com – ${name}`, attribution, maxNativeZoom: 20,
+          basemaps.push({name: `Mapy.com – ${name}`, attribution, maxNativeZoom: 20, mapy: true,
             url: `https://api.mapy.com/v1/maptiles/${id}/256/{z}/{x}/{y}?apikey=${encodeURIComponent(apiKey)}`});
         }
       }
@@ -132,7 +146,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.28", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.29", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           tile_layer_url: base?.url ?? options.tile_layer_url,
@@ -144,26 +158,30 @@ class WonderShiftViewCard extends HTMLElement {
         card.hass = {...this._hass, states: mapStates};
         mapHost.replaceChildren(card);
       };
-      if (basemaps.length === 1) {
-        showMap();
-        host.replaceChildren(mapHost);
-      } else {
-        const label = document.createElement("label");
-        label.textContent = "Mapový podklad ";
-        const select = document.createElement("select");
-        const storageKey = "wondershift-view-basemap";
-        const preferred = sessionStorage.getItem(storageKey) || "Mapy.com – Silniční";
-        for (const {name} of basemaps) select.add(new Option(name, name));
-        select.value = basemaps.some(base => base.name === preferred) ? preferred : osm.name;
-        const change = () => showMap(basemaps.find(base => base.name === select.value));
-        select.addEventListener("change", () => {
-          sessionStorage.setItem(storageKey, select.value);
-          change();
-        });
-        label.append(select);
-        host.replaceChildren(label, mapHost);
+      const controls = document.createElement("div");
+      controls.className = "filters";
+      const label = this.element(controls, "label", "Mapový podklad ");
+      const select = this.element(label, "select");
+      const account = this.element(controls, "a", "Můj účet Mapy.com");
+      account.href = "https://developer.mapy.com/account/";
+      account.target = "_blank";
+      account.rel = "noopener noreferrer";
+      const storageKey = "wondershift-view-basemap";
+      const preferred = localStorage.getItem(storageKey) || sessionStorage.getItem(storageKey)
+        || customMap?.name || "Mapy.com – Silniční";
+      for (const {name} of basemaps) select.add(new Option(name, name));
+      select.value = basemaps.some(base => base.name === preferred) ? preferred : osm.name;
+      const change = () => {
+        const base = basemaps.find(item => item.name === select.value);
+        account.hidden = !base?.mapy;
+        showMap(base === customMap ? null : base);
+      };
+      select.addEventListener("change", () => {
+        localStorage.setItem(storageKey, select.value);
         change();
-      }
+      });
+      host.replaceChildren(controls, mapHost);
+      change();
     } catch (error) {
       console.warn("WonderShift View: Map Card", error);
       host.textContent = "Map Card se nepodařilo načíst.";
@@ -234,7 +252,7 @@ class WonderShiftViewCard extends HTMLElement {
     date.setAttribute("aria-label", "Datum v období");
     const update = () => {
       this.filter = {period: select.value, date: date.value || this.dateKey(new Date())};
-      sessionStorage.setItem("wondershift-period", JSON.stringify(this.filter));
+      localStorage.setItem("wondershift-view-period", this.filter.period);
       this.render();
     };
     select.onchange = date.onchange = update;
@@ -352,7 +370,7 @@ class WonderShiftViewCard extends HTMLElement {
       dot.setAttribute("aria-hidden", "true");
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
       button.prepend(dot);
-      if (ride.edit_id) button.classList.add("edited-ride");
+      if (ride.edit_id) button.classList.add(ride.is_remainder ? "remainder-ride" : "edited-ride");
       button.onclick = async () => {
         list.inert = true;
         status.hidden = false;
@@ -666,7 +684,11 @@ class WonderShiftViewCard extends HTMLElement {
                 `Délka: ${this.display(summary.distance_km, "km")}`,
               ], includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
               : exportTrack(format, tracks, samples, title);
-            download(blob, `${title.replace(/[^\w.-]/g, "_")}.${format}`);
+            const startedAt = summary.start_at ? new Date(summary.start_at) : null;
+            const prefix = startedAt && Number.isFinite(startedAt.getTime())
+              ? `${this.dateKey(startedAt)}_` : "";
+            const name = report ? `${prefix}zaznam-trasy` : title.replace(/[^\w.-]/g, "_");
+            download(blob, `${name}.${format}`);
             status.textContent = "";
           } catch (error) {
             console.warn("WonderShift View: export", error);
