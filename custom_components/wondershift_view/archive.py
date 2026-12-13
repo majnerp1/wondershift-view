@@ -303,6 +303,7 @@ class Archive:
                 continue
             hidden.update(sources)
             rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
+                          "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
                           **output["summary"]} for output in outputs)
         rides = [ride for ride in rides if ride["id"] not in hidden]
         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
@@ -420,7 +421,7 @@ class Archive:
         edit_id = uuid4().hex
         edits[edit_id] = {"id": edit_id, "outputs": [
             {"id": f"edit-{edit_id}-{i}", "name": label, "parts": section,
-             "summary": self.compose(section)["summary"]}
+             "is_remainder": not split and i > 0, "summary": self.compose(section)["summary"]}
             for i, (label, section) in enumerate(outputs)
         ]}
         self.write_edits(edits)
