@@ -1,4 +1,4 @@
-# WonderShift View 0.1.28
+# WonderShift View 0.1.29
 
 Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSON v Home Assistantu.
 
@@ -15,7 +15,7 @@ Nezávislá komunitní integrace pro knihu jízd a analýzu archivu GPX a GeoJSO
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.28`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.29`.
 
 ## Archiv a mapa
 
@@ -33,7 +33,7 @@ Analýza zobrazuje výškový profil GPX podle vzdálenosti, pokud body obsahuj�
 
 - Nad seznamem jízd je mapa filtrovaného období. Výřez se přizpůsobí všem trasám. Trasa má stejnou barvu jako puntík u jízdy v seznamu.
 - Pro přehled se přenáší zjednodušené souřadnice. Původní záznam se načte až při otevření analýzy, kde mapa zobrazí celou trasu i značky Start a Cíl.
-- Mapové podklady se načítají z OpenStreetMap.
+- Mapové podklady se načítají od poskytovatele zvoleného v kartě.
 
 V analýze lze samostatně zapnout grafy a značky na mapě. GPX poskytuje výšku a GPS rychlost odvozenou ze vzdálenosti a času mezi po sobě jdoucími body stejného segmentu. GeoJSON z Control poskytuje výšku jako třetí souřadnici vzorku a zaznamenané rychlosti GPS a CAN.
 
@@ -43,9 +43,9 @@ Pro mapu jízd nainstaluj v HACS **Map Card** od nathan-gs a obnov dashboard.
 WonderShift View ji vloží do své karty a předá jí výsledky filtru nebo vybranou trasu se značkami.
 Volitelné nastavení podkladu patří v YAML karty WonderShift pod `map_card`.
 Pod tímto klíčem lze použít například `tile_layer_url`, `tile_layer_attribution` a `tile_layers`.
-Při použití Mapy.com nastav vlastní API klíč, logo a autorské údaje podle dokumentace poskytovatele.
+Při použití Mapy.com nastav vlastní API klíč. Karta přidá logo a autorské údaje automaticky.
 
-Po zadání `map_card.mapy_api_key` nabízí karta jeden aktivní podklad z nabídky OpenStreetMap a Mapy.com (silniční, turistická, letecká a zimní). Další podklady lze přidat jako položky `map_card.base_maps` s poli `name`, `url` a `attribution`. Volba se pamatuje v aktuální relaci prohlížeče.
+Bez klíče jsou k dispozici OpenStreetMap, celosvětový satelitní podklad EOX Sentinel-2 cloudless 2016 a ČÚZK Ortofoto pro území ČR. Po zadání `map_card.mapy_api_key` přibudou Mapy.com (silniční, turistická, letecká a zimní). U aktivního podkladu Mapy.com vede odkaz Můj účet Mapy.com na správu projektu a spotřebu. Další podklady lze přidat jako položky `map_card.base_maps` s poli `name`, `url` a `attribution`. Prohlížeč si pamatuje poslední zvolený podklad i typ období knihy jízd. Při novém otevření karty se použije dnešní datum. Upravené jízdy mají modré podbarvení a zbývající úseky oranžové.
 
 Kniha jízd nabízí pod mapou rozsahy data, vzdálenosti, doby a maximální rychlosti (CAN, jinak GPS). Zaškrtnutím u jízdy lze měnit zobrazení na mapě bez změny seznamu. „Na mapu vše z filtru“ průběžně zobrazuje filtrované jízdy.
 
@@ -53,9 +53,9 @@ Detail jízdy zobrazí popisek při najetí na běžný bod trasy a při klepnut
 
 ### Export jízdy
 
-V detailu jízdy s trasou jsou tlačítka GPX, GeoJSON a JPG. GPX a GeoJSON
+V detailu jízdy s trasou jsou tlačítka GPX, GeoJSON, JPG a PDF. GPX a GeoJSON
 vytvářejí nový soubor ze zobrazených dat a zachovají oddělené segmenty.
-JPG zachytí výřez mapy, zapnuté značky, délku a označení podkladu.
+JPG a PDF zachytí výřez mapy, zapnuté značky, souhrn, označení podkladu a volitelně zobrazené grafy. PDF používá A4 na výšku a grafy rozkládá pod sebe na další stránky podle místa. Název grafického exportu začíná datem jízdy, například `2026-12-11_zaznam-trasy.pdf`.
 Pokud se podklad do obrázku nepodaří načíst, zkusí se OpenStreetMap
 a poté neutrální pozadí s trasou.
 
