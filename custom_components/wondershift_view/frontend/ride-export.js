@@ -83,7 +83,15 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
         const credit = attribution.textContent.trim();
         if (!credit) continue;
         const images = await Promise.all([...attribution.querySelectorAll("img")].map(img => loadImage(img.src)));
-        await drawTiles(context, print.tiles(base));
+        const standard = print.tiles(base);
+        let detailed;
+        try {
+          detailed = print.extraDetail && base.type !== "wms" ? print.tiles(base, 1) : standard;
+          await drawTiles(context, detailed);
+        } catch (error) {
+          if (detailed && detailed[0]?.url === standard[0]?.url) throw error;
+          await drawTiles(context, standard);
+        }
         source = credit;
         logos = images;
         break;
@@ -408,7 +416,7 @@ function project([lon, lat]) {
   return [(lon + 180) / 360, (1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2];
 }
 
-export async function exportRoutePdf(base, tracks, markers, summary) {
+export async function exportRoutePdf(base, tracks, markers, summary, extraDetail = false) {
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
   const coordinates = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
   for (const coordinatesPair of coordinates) {
@@ -436,7 +444,7 @@ export async function exportRoutePdf(base, tracks, markers, summary) {
     const [x, y] = project(coords);
     return {x: x * scale - left, y: y * scale - top};
   };
-  const tiles = layer => {
+  const tiles = (layer, zoomOffset = 0) => {
     if (layer.type === "wms") {
       const world = 2 * Math.PI * 6378137;
       const west = (left / scale - 0.5) * world;
@@ -456,7 +464,7 @@ export async function exportRoutePdf(base, tracks, markers, summary) {
       return [{url: url.href, x: 0, y: 0, width, height}];
     }
     const z = Math.max(layer.minNativeZoom || 0,
-      Math.min(layer.maxNativeZoom || 19, Math.floor(Math.log2(scale / 256))));
+      Math.min(layer.maxNativeZoom || 19, Math.floor(Math.log2(scale / 256)) + zoomOffset));
     const count = 2 ** z;
     const step = scale / count;
     const result = [];
@@ -465,13 +473,13 @@ export async function exportRoutePdf(base, tracks, markers, summary) {
         const column = ((x % count) + count) % count;
         const url = layer.url.replaceAll("{z}", z).replaceAll("{y}", y)
           .replaceAll("{x}", column).replaceAll("{s}", "a").replaceAll("{r}", "");
-        if (url.includes("{") || result.length >= 96) throw new Error("Podklad nelze připravit k tisku.");
+        if (url.includes("{") || result.length >= 160) throw new Error("Podklad nelze připravit k tisku.");
         result.push({url, x: x * step - left, y: y * step - top, width: step, height: step});
       }
     }
     return result;
   };
-  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point});
+  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point, extraDetail});
   const page = document.createElement("canvas");
   page.width = mapImage.width;
   page.height = mapImage.height + 2 * header;

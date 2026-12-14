@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.35";
-import { rideColor } from "./route-map.js?v=0.1.35";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.36";
+import { rideColor } from "./route-map.js?v=0.1.36";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -168,7 +168,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.35", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.36", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -722,6 +722,10 @@ class WonderShiftViewCard extends HTMLElement {
       const includeCharts = this.element(this.element(exports, "label"), "input");
       includeCharts.type = "checkbox";
       includeCharts.parentElement.append(" Přidat zobrazené grafy");
+      const detailLabel = this.element(exports, "label");
+      const extraDetail = this.element(detailLabel, "input");
+      extraDetail.type = "checkbox";
+      detailLabel.append(" Detailnější podklad A4 (+1)");
       for (const format of ["gpx", "geojson", "jpg", "pdf", "map-pdf"]) {
         const button = this.element(exports, "button", format === "map-pdf" ? "Mapa A4 · PDF" : `Stáhnout ${format.toUpperCase()}`);
         button.onclick = async () => {
@@ -736,7 +740,7 @@ class WonderShiftViewCard extends HTMLElement {
               `Délka: ${this.display(summary.distance_km, "km")}`,
             ];
             const blob = mapOnly
-              ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines)
+              ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines, extraDetail.checked)
               : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
                 includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
                 : exportTrack(format, tracks, samples, title);
