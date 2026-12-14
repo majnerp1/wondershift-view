@@ -1,4 +1,4 @@
-# WonderShift View 0.1.36
+# WonderShift View 0.1.37
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
@@ -17,7 +17,7 @@ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, napří
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.36`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.37`.
 
 ## Archiv a mapa
 
@@ -60,9 +60,11 @@ Ve vizuálním editoru karty vyber typ podkladu a doplň název, URL a zdroj map
 
 Podklad se objeví ve výběru map. Aby se dlaždice promítly i do tisku, server musí povolit načítání obrázků přes CORS. Když se vybraný podklad nepodaří použít, export zkusí OpenStreetMap a pak vykreslí trasu na neutrálním pozadí.
 
+V mapě přehledu zobrazí najetí nebo klepnutí u trasy její údaje. Při překryvu se ukáže až pět nejnovějších odpovídajících jízd a počet dalších.
+
 ### Export jízdy
 
-Volba **Detailnější podklad A4 (+1)** načte pro tiskovou mapu dlaždice z vyšší úrovně zoomu, pokud ji zdroj nabízí. Výřez, orientace a měřítko trasy zůstávají stejné. Pokud detailní dlaždice selžou, export zkusí původní úroveň stejného podkladu. Volba je výchozí vypnutá a týká se dlaždicových podkladů. U WMS se použije běžný tiskový požadavek.
+Volby **+1** a **+2** u nastavení **Detail podkladu A4** načtou pro tiskovou mapu dlaždice z vyšší úrovně zoomu, pokud ji zdroj nabízí. Výřez, orientace a měřítko trasy zůstávají stejné. Pokud detailní dlaždice selžou, export postupně zkusí nižší úrovně stejného podkladu. Výchozí volba je **Běžný** a týká se dlaždicových podkladů. U WMS se použije běžný tiskový požadavek.
 
 Tlačítko **Mapa A4 · PDF** vytvoří samostatnou tiskovou mapu celé trasy se zapnutými značkami. Orientace A4 se vybere podle toho, jak se trasa vejde do mapy. Dlaždice se načítají znovu podle výřezu pro tisk. Souhrn jízdy je v úzkém záhlaví s malým logem. Trasa je červená bez obrysu. Název souboru má podobu `2026-12-11_zaznam-trasy_mapa-a4.pdf`. Při nedostupnosti zvolených dlaždic se použije OpenStreetMap nebo neutrální pozadí.
 

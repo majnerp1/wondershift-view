@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.36";
-import { rideColor } from "./route-map.js?v=0.1.36";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.37";
+import { rideColor } from "./route-map.js?v=0.1.37";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -31,7 +31,7 @@ class WonderShiftViewCard extends HTMLElement {
       date: this.dateKey(new Date())};
   }
 
-  async renderMap(host, tracks, markers = [], routePoints = []) {
+  async renderMap(host, tracks, markers = [], routePoints = [], overview = []) {
     const points = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
     if (!points.length) {
       host.textContent = "Žádná trasa k zobrazení.";
@@ -166,10 +166,10 @@ class WonderShiftViewCard extends HTMLElement {
         } : null);
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
-          plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length ? [{
+          plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.36", import.meta.url).href,
-            options: {points: routePoints, labels: pointLabels},
+            url: new URL("./route-point-tooltip.js?v=0.1.37", import.meta.url).href,
+            options: {points: routePoints, labels: pointLabels, overview},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
           tile_layer_url: base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
@@ -342,7 +342,8 @@ class WonderShiftViewCard extends HTMLElement {
     const map = this.element(this.body, "div");
     const selected = ride => this.mapRideIds == null || this.mapRideIds.has(ride.id);
     const drawOverviewMap = () => {
-      const ids = rides.filter(selected).map(ride => ride.id);
+      const shown = rides.filter(selected);
+      const ids = shown.map(ride => ride.id);
       const request = Symbol();
       map.overviewRequest = request;
       const current = () => map.isConnected && map.overviewRequest === request;
@@ -353,8 +354,15 @@ class WonderShiftViewCard extends HTMLElement {
       }
       this._hass.callWS({type: "wondershift_view/routes", ride_ids: ids})
         .then(routes => {
-          if (current()) this.renderMap(map, ids.flatMap(id => (routes[id] || [])
-            .map(points => ({points, color: rideColor(id)}))));
+          if (!current()) return;
+          const overview = shown.filter(ride => routes[ride.id]?.length).map(ride => ({
+            lines: routes[ride.id],
+            label: [ride.name, ride.start_at ? new Date(ride.start_at).toLocaleString("cs-CZ")
+              : ride.name ? null : ride.id, this.display(ride.distance_km, "km")].filter(Boolean).join(" · "),
+            color: rideColor(ride.id),
+          }));
+          return this.renderMap(map, overview.flatMap(({lines, color}) =>
+            lines.map(points => ({points, color}))), [], [], overview);
         })
         .catch(() => { if (current()) map.textContent = "Trasy se nepodařilo načíst."; });
     };
@@ -722,10 +730,11 @@ class WonderShiftViewCard extends HTMLElement {
       const includeCharts = this.element(this.element(exports, "label"), "input");
       includeCharts.type = "checkbox";
       includeCharts.parentElement.append(" Přidat zobrazené grafy");
-      const detailLabel = this.element(exports, "label");
-      const extraDetail = this.element(detailLabel, "input");
-      extraDetail.type = "checkbox";
-      detailLabel.append(" Detailnější podklad A4 (+1)");
+      const detailLabel = this.element(exports, "label", "Detail podkladu A4 ");
+      const detailLevel = this.element(detailLabel, "select");
+      for (const [value, label] of [[0, "Běžný"], [1, "+1"], [2, "+2"]]) {
+        this.element(detailLevel, "option", label).value = String(value);
+      }
       for (const format of ["gpx", "geojson", "jpg", "pdf", "map-pdf"]) {
         const button = this.element(exports, "button", format === "map-pdf" ? "Mapa A4 · PDF" : `Stáhnout ${format.toUpperCase()}`);
         button.onclick = async () => {
@@ -740,7 +749,7 @@ class WonderShiftViewCard extends HTMLElement {
               `Délka: ${this.display(summary.distance_km, "km")}`,
             ];
             const blob = mapOnly
-              ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines, extraDetail.checked)
+              ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines, Number(detailLevel.value))
               : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
                 includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
                 : exportTrack(format, tracks, samples, title);

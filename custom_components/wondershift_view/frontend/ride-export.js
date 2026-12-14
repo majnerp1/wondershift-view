@@ -83,15 +83,24 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
         const credit = attribution.textContent.trim();
         if (!credit) continue;
         const images = await Promise.all([...attribution.querySelectorAll("img")].map(img => loadImage(img.src)));
-        const standard = print.tiles(base);
-        let detailed;
-        try {
-          detailed = print.extraDetail && base.type !== "wms" ? print.tiles(base, 1) : standard;
-          await drawTiles(context, detailed);
-        } catch (error) {
-          if (detailed && detailed[0]?.url === standard[0]?.url) throw error;
-          await drawTiles(context, standard);
+        const tried = new Set();
+        let loaded = false;
+        for (let offset = base.type === "wms" ? 0 : print.detailLevel; offset >= 0; offset--) {
+          try {
+            const tiles = print.tiles(base, offset);
+            const firstUrl = tiles[0]?.url;
+            if (!firstUrl || tried.has(firstUrl)) continue;
+            tried.add(firstUrl);
+            for (let index = 0; index < tiles.length; index += 16) {
+              await drawTiles(context, tiles.slice(index, index + 16));
+            }
+            loaded = true;
+            break;
+          } catch {
+            clear();
+          }
         }
+        if (!loaded) continue;
         source = credit;
         logos = images;
         break;
@@ -416,7 +425,7 @@ function project([lon, lat]) {
   return [(lon + 180) / 360, (1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2];
 }
 
-export async function exportRoutePdf(base, tracks, markers, summary, extraDetail = false) {
+export async function exportRoutePdf(base, tracks, markers, summary, detailLevel = 0) {
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
   const coordinates = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
   for (const coordinatesPair of coordinates) {
@@ -473,13 +482,13 @@ export async function exportRoutePdf(base, tracks, markers, summary, extraDetail
         const column = ((x % count) + count) % count;
         const url = layer.url.replaceAll("{z}", z).replaceAll("{y}", y)
           .replaceAll("{x}", column).replaceAll("{s}", "a").replaceAll("{r}", "");
-        if (url.includes("{") || result.length >= 160) throw new Error("Podklad nelze připravit k tisku.");
+        if (url.includes("{") || result.length >= 540) throw new Error("Podklad nelze připravit k tisku.");
         result.push({url, x: x * step - left, y: y * step - top, width: step, height: step});
       }
     }
     return result;
   };
-  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point, extraDetail});
+  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point, detailLevel});
   const page = document.createElement("canvas");
   page.width = mapImage.width;
   page.height = mapImage.height + 2 * header;

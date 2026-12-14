@@ -1,9 +1,25 @@
+function nearLine(points, cursor) {
+  for (let index = 0; index < points.length; index++) {
+    const start = points[Math.max(0, index - 1)];
+    const end = points[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const x = cursor.x - start.x;
+    const y = cursor.y - start.y;
+    const squaredLength = dx * dx + dy * dy;
+    const fraction = squaredLength ? Math.max(0, Math.min(1, (x * dx + y * dy) / squaredLength)) : 0;
+    if ((x - fraction * dx) ** 2 + (y - fraction * dy) ** 2 <= 9 ** 2) return true;
+  }
+  return false;
+}
+
 export default function (L, Plugin) {
   return class RoutePointTooltip extends Plugin {
     constructor(map, name, options) {
       super(map, name, options);
       this.points = options.points;
       this.labels = options.labels || [];
+      this.overview = options.overview || [];
     }
 
     renderMap() {
@@ -33,7 +49,35 @@ export default function (L, Plugin) {
       layer.on("click", () => layer.openTooltip());
     }
 
+    showOverview(event) {
+      this.projectedOverview ??= this.overview.map(ride => ({
+        ...ride,
+        lines: ride.lines.map(line => line.map(([lon, lat]) => this.map.latLngToLayerPoint([lat, lon]))),
+      }));
+      const matches = this.projectedOverview.filter(ride => ride.lines.some(line => nearLine(line, event.layerPoint)));
+      if (!matches.length) {
+        this.tooltip.remove();
+        return;
+      }
+      const content = document.createElement("div");
+      for (const ride of matches.slice(0, 5)) {
+        const row = document.createElement("div");
+        row.textContent = ride.label;
+        content.append(row);
+      }
+      if (matches.length > 5) {
+        const row = document.createElement("div");
+        row.textContent = `+ ${matches.length - 5} dalších`;
+        content.append(row);
+      }
+      this.tooltip.setLatLng(event.latlng).setContent(content).addTo(this.map);
+    }
+
     showPoint(event) {
+      if (this.overview.length) {
+        this.showOverview(event);
+        return;
+      }
       if (!this.projected) {
         this.projected = this.points.map(([lon, lat]) => this.map.latLngToLayerPoint([lat, lon]));
       }
@@ -73,6 +117,7 @@ export default function (L, Plugin) {
 
     hidePoint() {
       this.projected = null;
+      this.projectedOverview = null;
       this.tooltip?.remove();
     }
 
