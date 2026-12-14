@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.37";
-import { rideColor } from "./route-map.js?v=0.1.37";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.38";
+import { rideColor } from "./route-map.js?v=0.1.38";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -168,7 +168,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.37", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.38", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels, overview},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -264,6 +264,15 @@ class WonderShiftViewCard extends HTMLElement {
     else this.catalog();
   }
 
+  printDetailSelect(controls) {
+    const label = this.element(controls, "label", "Detail podkladu A4 ");
+    const select = this.element(label, "select");
+    for (const [value, name] of [[0, "Běžný"], [1, "+1"], [2, "+2"]]) {
+      this.element(select, "option", name).value = String(value);
+    }
+    return select;
+  }
+
   catalog() {
     const filters = this.element(this.body, "div");
     filters.className = "filters";
@@ -340,12 +349,42 @@ class WonderShiftViewCard extends HTMLElement {
       ? rides.reduce((total, ride) => total + (ride[key] ?? 0), 0) : null;
     this.element(this.body, "strong", `${rides.length} jízd · ${this.display(sum("distance_km"), "km")} · ${this.duration(sum("duration_s"))}`);
     const map = this.element(this.body, "div");
+    const printControls = this.element(this.body, "div");
+    printControls.className = "filters";
+    const printDetail = this.printDetailSelect(printControls);
+    const printButton = this.element(printControls, "button", "Mapa A4 · PDF");
+    printButton.disabled = true;
+    const printStatus = this.element(printControls, "span");
+    printStatus.setAttribute("role", "status");
+    let printable = null;
+    let printing = false;
+    printButton.onclick = async () => {
+      if (!printable || printing) return;
+      const {tracks, count, distance} = printable;
+      printing = printButton.disabled = true;
+      printStatus.textContent = "Připravuji mapu…";
+      try {
+        const pdf = await exportRoutePdf(map.exportBase, tracks, [],
+          [`${count} zobrazených jízd`, this.display(distance, "km")], Number(printDetail.value), true);
+        download(pdf, `${this.dateKey(new Date())}_kniha-jizd_mapa-a4.pdf`);
+        printStatus.textContent = "";
+      } catch (error) {
+        console.warn("WonderShift View: export přehledu", error);
+        printStatus.textContent = "Mapu se nepodařilo vytvořit.";
+      } finally {
+        printing = false;
+        printButton.disabled = !printable;
+      }
+    };
     const selected = ride => this.mapRideIds == null || this.mapRideIds.has(ride.id);
     const drawOverviewMap = () => {
       const shown = rides.filter(selected);
       const ids = shown.map(ride => ride.id);
       const request = Symbol();
       map.overviewRequest = request;
+      map.mapRevision = null;
+      printable = null;
+      printButton.disabled = true;
       const current = () => map.isConnected && map.overviewRequest === request;
       if (!ids.length) {
         map.mapRevision = null;
@@ -353,16 +392,22 @@ class WonderShiftViewCard extends HTMLElement {
         return;
       }
       this._hass.callWS({type: "wondershift_view/routes", ride_ids: ids})
-        .then(routes => {
+        .then(async routes => {
           if (!current()) return;
-          const overview = shown.filter(ride => routes[ride.id]?.length).map(ride => ({
-            lines: routes[ride.id],
+          const mapped = shown.filter(ride => routes[ride.id]?.some(line => line.length >= 2));
+          const overview = mapped.map(ride => ({
+            lines: routes[ride.id].filter(line => line.length >= 2),
             label: [ride.name, ride.start_at ? new Date(ride.start_at).toLocaleString("cs-CZ")
               : ride.name ? null : ride.id, this.display(ride.distance_km, "km")].filter(Boolean).join(" · "),
             color: rideColor(ride.id),
           }));
-          return this.renderMap(map, overview.flatMap(({lines, color}) =>
-            lines.map(points => ({points, color}))), [], [], overview);
+          const tracks = overview.flatMap(({lines, color}) => lines.map(points => ({points, color})));
+          await this.renderMap(map, tracks, [], [], overview);
+          if (!current() || !tracks.length) return;
+          const distances = mapped.map(ride => ride.distance_km).filter(Number.isFinite);
+          printable = {tracks, count: mapped.length,
+            distance: distances.length ? distances.reduce((a, b) => a + b, 0) : null};
+          printButton.disabled = printing;
         })
         .catch(() => { if (current()) map.textContent = "Trasy se nepodařilo načíst."; });
     };
@@ -432,9 +477,11 @@ class WonderShiftViewCard extends HTMLElement {
       button.onclick = async () => {
         list.inert = true;
         status.hidden = false;
-        status.textContent = "Načítám jízdu ze Synology…";
+        status.textContent = "Načítám jízdu z archivu…";
         try {
           await this._hass.callService("wondershift_view", "select_ride", {ride_id: ride.id});
+          status.textContent = "";
+          status.hidden = true;
           this.navigate(this.viewPath("detail_path", "analyza"));
         } catch {
           status.textContent = "Jízdu se nepodařilo načíst.";
@@ -730,11 +777,7 @@ class WonderShiftViewCard extends HTMLElement {
       const includeCharts = this.element(this.element(exports, "label"), "input");
       includeCharts.type = "checkbox";
       includeCharts.parentElement.append(" Přidat zobrazené grafy");
-      const detailLabel = this.element(exports, "label", "Detail podkladu A4 ");
-      const detailLevel = this.element(detailLabel, "select");
-      for (const [value, label] of [[0, "Běžný"], [1, "+1"], [2, "+2"]]) {
-        this.element(detailLevel, "option", label).value = String(value);
-      }
+      const detailLevel = this.printDetailSelect(exports);
       for (const format of ["gpx", "geojson", "jpg", "pdf", "map-pdf"]) {
         const button = this.element(exports, "button", format === "map-pdf" ? "Mapa A4 · PDF" : `Stáhnout ${format.toUpperCase()}`);
         button.onclick = async () => {

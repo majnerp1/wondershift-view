@@ -6,6 +6,8 @@ views:
     cards:
       - type: custom:wondershift-view-card
         mode: book
+        # Společný mapy_api_key nebo custom_basemap patří do map_card.
+        map_card: &shared_maps {}
         detail_path: /wondershift-view/analyza
   - title: Analýza
     path: analyza
@@ -13,4 +15,5 @@ views:
     cards:
       - type: custom:wondershift-view-card
         mode: detail
+        map_card: *shared_maps
         book_path: /wondershift-view/jizdy

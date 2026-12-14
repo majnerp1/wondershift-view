@@ -1,4 +1,4 @@
-# WonderShift View 0.1.37
+# WonderShift View 0.1.38
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
@@ -17,7 +17,7 @@ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, napří
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.37`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.38`.
 
 ## Archiv a mapa
 
@@ -63,6 +63,8 @@ Podklad se objeví ve výběru map. Aby se dlaždice promítly i do tisku, serve
 V mapě přehledu zobrazí najetí nebo klepnutí u trasy její údaje. Při překryvu se ukáže až pět nejnovějších odpovídajících jízd a počet dalších.
 
 ### Export jízdy
+
+Kniha jízd nabízí **Mapa A4 · PDF** pro trasy, které jsou po použití filtrů a zaškrtátek skutečně vykreslené na mapě. PDF zachová barvy tras a vybraný mapový podklad. Obě karty mají stejnou nabídku vestavěných podkladů a sdílejí poslední volbu v prohlížeči. Pro stejnou nabídku Mapy.com a vlastních vrstev použij shodná nastavení `map_card` v obou kartách. Ukázkový soubor `dashboard.yaml` obsahuje společný blok.
 
 Volby **+1** a **+2** u nastavení **Detail podkladu A4** načtou pro tiskovou mapu dlaždice z vyšší úrovně zoomu, pokud ji zdroj nabízí. Výřez, orientace a měřítko trasy zůstávají stejné. Pokud detailní dlaždice selžou, export postupně zkusí nižší úrovně stejného podkladu. Výchozí volba je **Běžný** a týká se dlaždicových podkladů. U WMS se použije běžný tiskový požadavek.
 

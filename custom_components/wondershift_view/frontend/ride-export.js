@@ -180,7 +180,7 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
       context.stroke();
     }
     context.lineWidth = 3;
-    context.strokeStyle = print ? "#d82129" : color;
+    context.strokeStyle = print && !print.useTrackColors ? "#d82129" : color;
     context.stroke();
   }
   for (const {geometry, properties} of markers) {
@@ -425,7 +425,7 @@ function project([lon, lat]) {
   return [(lon + 180) / 360, (1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2];
 }
 
-export async function exportRoutePdf(base, tracks, markers, summary, detailLevel = 0) {
+export async function exportRoutePdf(base, tracks, markers, summary, detailLevel = 0, useTrackColors = false) {
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
   const coordinates = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
   for (const coordinatesPair of coordinates) {
@@ -488,7 +488,7 @@ export async function exportRoutePdf(base, tracks, markers, summary, detailLevel
     }
     return result;
   };
-  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point, detailLevel});
+  const mapImage = await exportMapImage(null, tracks, markers, [], {width, height, base, tiles, point, detailLevel, useTrackColors});
   const page = document.createElement("canvas");
   page.width = mapImage.width;
   page.height = mapImage.height + 2 * header;
