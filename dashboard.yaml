@@ -6,8 +6,22 @@ views:
     cards:
       - type: custom:wondershift-view-card
         mode: book
-        # Společný mapy_api_key nebo custom_basemap patří do map_card.
-        map_card: &shared_maps {}
+        # Společný seznam base_maps patří do map_card.
+        map_card: &shared_maps
+          base_maps:
+            - name: Satelitní – svět (EOX)
+              type: wmts
+              url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
+              attribution: "EOxCloudless (https://cloudless.eox.at) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · CC BY 4.0"
+              maxNativeZoom: 14
+              use_to_export: false
+            - name: ČÚZK – Ortofoto ČR
+              type: xyz
+              url: "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}"
+              attribution: "© ČÚZK · https://geoportal.cuzk.gov.cz/"
+              minNativeZoom: 6
+              maxNativeZoom: 20
+              use_to_export: false
         detail_path: /wondershift-view/analyza
   - title: Analýza
     path: analyza

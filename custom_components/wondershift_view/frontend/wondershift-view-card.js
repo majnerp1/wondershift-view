@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.38";
-import { rideColor } from "./route-map.js?v=0.1.38";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.40";
+import { rideColor } from "./route-map.js?v=0.1.40";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -116,59 +116,42 @@ class WonderShiftViewCard extends HTMLElement {
           tap_action: {action: "none"}});
       }
       const mapConfig = this.config.map_card || {};
-      const {mapy_api_key: apiKey, base_maps: extraMaps, custom_basemap: customBase, ...options} = mapConfig;
+      const {base_maps: extraMaps, custom_basemap: customBase, ...options} = mapConfig;
       const osm = {name: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        attribution: '© OpenStreetMap contributors · <a href="https://www.openstreetmap.org/copyright">https://www.openstreetmap.org/copyright</a>',
         maxNativeZoom: 19};
-      const basemaps = [osm, {
-        name: "Satelitní – svět (EOX)",
-        url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
-        attribution: '<a href="https://cloudless.eox.at">EOxCloudless</a> by <a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017) · CC BY 4.0',
-        maxNativeZoom: 14,
-      }, {
-        name: "ČÚZK – Ortofoto ČR",
-        url: "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
-        minNativeZoom: 6,
-        attribution: '© <a href="https://geoportal.cuzk.gov.cz/">ČÚZK</a>',
-        maxNativeZoom: 20,
-      }];
+      const basemaps = [osm];
       const customMap = options.tile_layer_url || options.tile_layers?.length
         ? {name: "Vlastní podklad"} : null;
       if (customMap) basemaps.push(customMap);
-      if (apiKey) {
-        const attribution = '<a href="https://mapy.com/"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" style="height:30px"></a> ' +
-          '<a href="https://api.mapy.com/copyright">© Seznam.cz a.s. and others</a>';
-        for (const [id, name] of [["basic", "Silniční"], ["outdoor", "Turistická"], ["aerial", "Letecká"], ["winter", "Zimní"]]) {
-          basemaps.push({name: `Mapy.com – ${name}`, attribution, maxNativeZoom: 20, mapy: true,
-            url: `https://api.mapy.com/v1/maptiles/${id}/256/{z}/{x}/{y}?apikey=${encodeURIComponent(apiKey)}`});
-        }
-      }
-      if (Array.isArray(extraMaps)) basemaps.push(...extraMaps.filter(item => item?.name && item.url && item.attribution));
-      if (customBase?.name && customBase.url && customBase.attribution) {
-        const credit = document.createElement("span");
-        credit.textContent = customBase.attribution;
-        if (customBase.type === "wms" && customBase.layers) {
-          basemaps.push({...customBase, attribution: credit.innerHTML});
-        } else if (customBase.type === "wmts") {
-          const url = customBase.url.replaceAll("{TileMatrix}", "{z}")
+      const configured = [...(Array.isArray(extraMaps) ? extraMaps : []), customBase];
+      for (const layer of configured) {
+        if (!layer?.name || typeof layer.url !== "string" || !layer.attribution
+          || basemaps.some(base => base.name === layer.name)) continue;
+        if (layer.type === "wms") {
+          if (layer.layers) basemaps.push(layer);
+        } else if (!layer.type || ["wmts", "xyz"].includes(layer.type)) {
+          const url = layer.url.replaceAll("{TileMatrix}", "{z}")
             .replaceAll("{TileCol}", "{x}").replaceAll("{TileRow}", "{y}");
           if (["{z}", "{x}", "{y}"].every(token => url.includes(token))) {
-            basemaps.push({...customBase, url, attribution: credit.innerHTML});
+            basemaps.push({...layer, url});
           }
         }
       }
       const mapHost = document.createElement("div");
       const showMap = (base) => {
         host.exportMap = null;
-        host.exportBase = base || (options.tile_layer_url ? {
-          url: options.tile_layer_url, attribution: options.tile_layer_attribution,
-          ...options.tile_layer_options,
-        } : null);
+        const exportAllowed = base ? base === osm || base.use_to_export === true : options.use_to_export === true;
+        host.exportBase = exportAllowed && base !== osm ? base || (options.tile_layer_url ? {
+          ...options.tile_layer_options, url: options.tile_layer_url, attribution: options.tile_layer_attribution,
+        } : null) : null;
+        host.exportLiveTiles = exportAllowed && (base?.type === "wms" || !options.wms?.length)
+          && (Boolean(base) || !options.tile_layers?.length);
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.38", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.40", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels, overview},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -189,19 +172,24 @@ class WonderShiftViewCard extends HTMLElement {
       controls.className = "map-controls";
       const label = this.element(controls, "label", "Mapový podklad ");
       const select = this.element(label, "select");
-      const account = this.element(controls, "a", "Účet");
-      account.setAttribute("aria-label", "Můj účet Mapy.com");
-      account.href = "https://developer.mapy.com/account/";
+      const account = this.element(controls, "a", "Info");
       account.target = "_blank";
       account.rel = "noopener noreferrer";
       const storageKey = "wondershift-view-basemap";
       const preferred = localStorage.getItem(storageKey) || sessionStorage.getItem(storageKey)
-        || customMap?.name || "Mapy.com – Silniční";
+        || customMap?.name || osm.name;
       for (const {name} of basemaps) select.add(new Option(name, name));
       select.value = basemaps.some(base => base.name === preferred) ? preferred : osm.name;
       const change = () => {
         const base = basemaps.find(item => item.name === select.value);
-        account.hidden = !base?.mapy;
+        account.removeAttribute("href");
+        try {
+          const link = new URL(base?.infourl || (base === customMap ? options.infourl : ""));
+          if (["https:", "http:"].includes(link.protocol)) account.href = link.href;
+        } catch {
+          // Odkaz je volitelný.
+        }
+        account.hidden = !account.hasAttribute("href");
         showMap(base === customMap ? null : base);
       };
       select.addEventListener("change", () => {
@@ -794,7 +782,7 @@ class WonderShiftViewCard extends HTMLElement {
             const blob = mapOnly
               ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines, Number(detailLevel.value))
               : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
-                includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [])
+                includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [], Boolean(map.exportLiveTiles))
                 : exportTrack(format, tracks, samples, title);
             const startedAt = summary.start_at ? new Date(summary.start_at) : null;
             const prefix = startedAt && Number.isFinite(startedAt.getTime())

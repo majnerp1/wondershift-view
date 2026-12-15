@@ -1,4 +1,4 @@
-# WonderShift View 0.1.38
+# WonderShift View 0.1.40
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
@@ -17,7 +17,7 @@ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, napří
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.38`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.40`.
 
 ## Archiv a mapa
 
@@ -46,9 +46,8 @@ WonderShift View ji vloží do své karty a předá jí výsledky filtru nebo vy
 Volitelné nastavení podkladu patří v YAML karty WonderShift pod `map_card`.
 Výšku mapy lze upravit ve vizuálním editoru karty nebo v YAML pomocí `map_card.card_size`, například hodnotou `9` pro vyšší mapu. Výchozí velikost Map Card je `5`.
 Pod tímto klíčem lze použít například `tile_layer_url`, `tile_layer_attribution` a `tile_layers`.
-Při použití Mapy.com nastav vlastní API klíč. Karta přidá logo a autorské údaje automaticky.
 
-Bez klíče jsou k dispozici OpenStreetMap, celosvětový satelitní podklad EOX Sentinel-2 cloudless 2016 a ČÚZK Ortofoto pro území ČR. Po zadání `map_card.mapy_api_key` přibudou Mapy.com (silniční, turistická, letecká a zimní). U aktivního podkladu Mapy.com vede odkaz Účet na správu projektu a spotřebu. Další podklady lze přidat jako položky `map_card.base_maps` s poli `name`, `url` a `attribution`. Prohlížeč si pamatuje poslední zvolený podklad i typ období knihy jízd. Při novém otevření karty se použije dnešní datum. Upravené jízdy mají modré podbarvení a zbývající úseky oranžové.
+Vestavěný podklad je OpenStreetMap. Ukázkový dashboard přidává přes YAML také satelitní podklad EOX a ortofoto ČÚZK. Vlastní vrstvy lze přidat do seznamu `map_card.base_maps`. Prohlížeč si pamatuje poslední zvolený podklad i typ období knihy jízd. Při novém otevření karty se použije dnešní datum. Upravené jízdy mají modré podbarvení a zbývající úseky oranžové.
 
 Kniha jízd nabízí pod mapou rozsahy data, vzdálenosti, doby a maximální rychlosti (CAN, jinak GPS). Zaškrtnutím u jízdy lze měnit zobrazení na mapě bez změny seznamu. „Na mapu vše z filtru“ průběžně zobrazuje filtrované jízdy.
 
@@ -56,25 +55,44 @@ Detail jízdy zobrazí popisek při najetí na běžný bod trasy a při klepnut
 
 ### Vlastní mapový podklad
 
+V YAML dashboardu můžeš přidat více služeb WMS, WMTS nebo XYZ. Každá položka je vlastní volba v přepínači podkladu a má mít jedinečný název.
+
+```yaml
+map_card:
+  base_maps:
+    - name: Ortofoto
+      type: wms
+      url: "https://provider.example/wms"
+      layers: "ortofoto"
+      attribution: "© Poskytovatel ortofota"
+      infourl: "https://provider.example/ucet"
+      use_to_export: false
+    - name: Turistická mapa
+      type: wmts
+      url: "https://tiles.example/{z}/{x}/{y}.png?key=TVUJ_KLIC"
+      attribution: "© Poskytovatel turistické mapy"
+```
+
+`infourl` je volitelný odkaz **Info** u vybraného podkladu. Pokud poskytovatel očekává klíč v URL, zadej ho do soukromé konfigurace dashboardu. Pro export vlastního podkladu nastav `use_to_export: true`, pokud ho poskytovatel dovoluje. Při chybějící volbě nebo hodnotě `false` se trasa exportuje na neutrálním pozadí. Pro všechny vlastní vrstvy, včetně WMS, vyplň `attribution` podle požadavků poskytovatele. Starou volbu `map_card.mapy_api_key` nahraď obecnou položkou v `base_maps`.
+
 Ve vizuálním editoru karty vyber typ podkladu a doplň název, URL a zdroj mapy. Pro WMS zadej základní URL služby a technický název vrstvy. Služba musí podporovat WMS 1.1.1 s EPSG:3857. Pro WMTS / XYZ zadej šablonu URL pro dlaždice Web Mercator s úrovní zoomu, sloupcem a řádkem. Karta přijímá zástupné hodnoty `{z}/{x}/{y}` nebo `{TileMatrix}/{TileCol}/{TileRow}` v pořadí vyžadovaném službou. Matice musí odpovídat číslování XYZ. Adresa GetCapabilities sama o sobě nestačí.
 
-Podklad se objeví ve výběru map. Aby se dlaždice promítly i do tisku, server musí povolit načítání obrázků přes CORS. Když se vybraný podklad nepodaří použít, export zkusí OpenStreetMap a pak vykreslí trasu na neutrálním pozadí.
+Podklad se objeví ve výběru map. Aby se dlaždice promítly i do tisku, server musí povolit načítání obrázků přes CORS. Když podklad selže, export vykreslí trasu na neutrálním pozadí.
 
 V mapě přehledu zobrazí najetí nebo klepnutí u trasy její údaje. Při překryvu se ukáže až pět nejnovějších odpovídajících jízd a počet dalších.
 
 ### Export jízdy
 
-Kniha jízd nabízí **Mapa A4 · PDF** pro trasy, které jsou po použití filtrů a zaškrtátek skutečně vykreslené na mapě. PDF zachová barvy tras a vybraný mapový podklad. Obě karty mají stejnou nabídku vestavěných podkladů a sdílejí poslední volbu v prohlížeči. Pro stejnou nabídku Mapy.com a vlastních vrstev použij shodná nastavení `map_card` v obou kartách. Ukázkový soubor `dashboard.yaml` obsahuje společný blok.
+Kniha jízd nabízí **Mapa A4 · PDF** pro trasy, které jsou po použití filtrů a zaškrtátek skutečně vykreslené na mapě. PDF zachová barvy tras a vybraný mapový podklad. Obě karty mají stejnou nabídku vestavěných podkladů a sdílejí poslední volbu v prohlížeči. Pro stejnou nabídku vlastních vrstev použij shodná nastavení `map_card` v obou kartách. Ukázkový soubor `dashboard.yaml` obsahuje společný blok.
 
 Volby **+1** a **+2** u nastavení **Detail podkladu A4** načtou pro tiskovou mapu dlaždice z vyšší úrovně zoomu, pokud ji zdroj nabízí. Výřez, orientace a měřítko trasy zůstávají stejné. Pokud detailní dlaždice selžou, export postupně zkusí nižší úrovně stejného podkladu. Výchozí volba je **Běžný** a týká se dlaždicových podkladů. U WMS se použije běžný tiskový požadavek.
 
-Tlačítko **Mapa A4 · PDF** vytvoří samostatnou tiskovou mapu celé trasy se zapnutými značkami. Orientace A4 se vybere podle toho, jak se trasa vejde do mapy. Dlaždice se načítají znovu podle výřezu pro tisk. Souhrn jízdy je v úzkém záhlaví s malým logem. Trasa je červená bez obrysu. Název souboru má podobu `2026-12-11_zaznam-trasy_mapa-a4.pdf`. Při nedostupnosti zvolených dlaždic se použije OpenStreetMap nebo neutrální pozadí.
+Tlačítko **Mapa A4 · PDF** vytvoří samostatnou tiskovou mapu celé trasy se zapnutými značkami. Orientace A4 se vybere podle toho, jak se trasa vejde do mapy. Dlaždice se načítají znovu podle výřezu pro tisk. Souhrn jízdy je v úzkém záhlaví s malým logem. Trasa je červená bez obrysu. Název souboru má podobu `2026-12-11_zaznam-trasy_mapa-a4.pdf`. Mapa A4 nenačítá dlaždice z veřejného serveru OpenStreetMap. Pro tisk s podkladem zvol vlastní zdroj s `use_to_export: true`, jinak se trasa vykreslí na neutrálním pozadí.
 
 V detailu jízdy s trasou jsou tlačítka GPX, GeoJSON, JPG a PDF. GPX a GeoJSON
 vytvářejí nový soubor ze zobrazených dat a zachovají oddělené segmenty.
 JPG a PDF zachytí výřez mapy, zapnuté značky, souhrn, označení podkladu a volitelně zobrazené grafy. PDF používá A4 na výšku a grafy rozkládá pod sebe na další stránky podle místa. Název grafického exportu začíná datem jízdy, například `2026-12-11_zaznam-trasy.pdf`.
-Pokud se podklad do obrázku nepodaří načíst, zkusí se OpenStreetMap
-a poté neutrální pozadí s trasou.
+Běžný grafický export může použít dlaždice OpenStreetMap z aktuálního pohledu s úplným kreditem. Při nedostupnosti podkladu použije neutrální pozadí.
 
 ### Editor jízd
 

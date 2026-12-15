@@ -57,10 +57,9 @@ async function drawTiles(context, tiles) {
   tiles.forEach(({x, y, width, height}, i) => context.drawImage(images[i], x, y, width, height));
 }
 
-export async function exportMapImage(map, tracks, markers, summary, print) {
+export async function exportMapImage(map, tracks, markers, summary, print, useLiveTiles = true) {
   const width = print?.width || map?.getSize().x || 1000;
   const height = print?.height || map?.getSize().y || 600;
-  const zoom = map?.getZoom();
   const canvas = document.createElement("canvas");
   canvas.width = width * 2;
   canvas.height = height * 2;
@@ -75,7 +74,7 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
   let logos = [];
   const container = map?.getContainer();
   if (print) {
-    for (const base of [print.base, OSM]) {
+    for (const base of [print.base]) {
       if (!base) continue;
       try {
         const attribution = document.createElement("div");
@@ -111,7 +110,7 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
   } else if (container && map.options.crs?.code === "EPSG:3857") {
     const rect = container.getBoundingClientRect();
     const tiles = [];
-    map.eachLayer(layer => {
+    if (useLiveTiles) map.eachLayer(layer => {
       if (typeof layer.getTileUrl !== "function") return;
       for (const tile of layer.getContainer()?.querySelectorAll("img.leaflet-tile-loaded") || []) {
         const bounds = tile.getBoundingClientRect();
@@ -125,31 +124,14 @@ export async function exportMapImage(map, tracks, markers, summary, print) {
     const attribution = container.querySelector(".leaflet-control-attribution");
     try {
       const attributionText = attribution?.textContent.trim();
-      if (!attributionText) throw new Error("Chybí uvedení zdroje mapy.");
+      if (!useLiveTiles || !attributionText) throw new Error("Chybí uvedení zdroje mapy.");
       logos = await Promise.all([...attribution.querySelectorAll("img")].map(img => loadImage(img.src)));
       await drawTiles(context, tiles);
       source = attributionText;
     } catch {
       clear();
       logos = [];
-      const level = Math.max(0, Math.min(19, Math.floor(zoom)));
-      const ratio = map.getZoomScale(zoom, level);
-      const origin = map.getPixelBounds().min.divideBy(ratio);
-      const span = 2 ** level;
-      const osmTiles = [];
-      for (let y = Math.max(0, Math.floor(origin.y / 256)); y < span && y * 256 < origin.y + height / ratio; y++) {
-        for (let x = Math.floor(origin.x / 256); x * 256 < origin.x + width / ratio; x++) {
-          osmTiles.push({url: `https://tile.openstreetmap.org/${level}/${((x % span) + span) % span}/${y}.png`,
-            x: (x * 256 - origin.x) * ratio, y: (y * 256 - origin.y) * ratio,
-            width: 256 * ratio, height: 256 * ratio});
-        }
-      }
-      try {
-        await drawTiles(context, osmTiles);
-        source = "© OpenStreetMap contributors";
-      } catch {
-        clear();
-      }
+
     }
   }
   const allPoints = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
@@ -387,9 +369,9 @@ function stackImages(images, width) {
   return canvas;
 }
 
-export async function exportRideReport(format, map, tracks, markers, summary, charts) {
+export async function exportRideReport(format, map, tracks, markers, summary, charts, useLiveTiles = true) {
   const exportedAt = new Date();
-  const mapImage = await exportMapImage(map, tracks, markers, summary);
+  const mapImage = await exportMapImage(map, tracks, markers, summary, undefined, useLiveTiles);
   const mapPage = await addReportHeader(mapImage, exportedAt);
   const width = Math.max(1000, Math.min(1600, mapPage.width));
   const images = [mapPage];
@@ -413,12 +395,6 @@ export async function exportRideReport(format, map, tracks, markers, summary, ch
   pages.push(stackImages(group, width));
   return exportPdf(pages);
 }
-
-const OSM = {
-  url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-  attribution: "© OpenStreetMap contributors",
-  maxNativeZoom: 19,
-};
 
 function project([lon, lat]) {
   const phi = Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 180;
@@ -454,6 +430,8 @@ export async function exportRoutePdf(base, tracks, markers, summary, detailLevel
     return {x: x * scale - left, y: y * scale - top};
   };
   const tiles = (layer, zoomOffset = 0) => {
+    const source = new URL(layer.url, document.baseURI);
+    if (source.hostname === "tile.openstreetmap.org") return [];
     if (layer.type === "wms") {
       const world = 2 * Math.PI * 6378137;
       const west = (left / scale - 0.5) * world;
