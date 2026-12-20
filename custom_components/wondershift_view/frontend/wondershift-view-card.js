@@ -1,5 +1,5 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.40";
-import { rideColor } from "./route-map.js?v=0.1.40";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.42";
+import { rideColor } from "./route-map.js?v=0.1.42";
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
@@ -151,7 +151,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.40", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.42", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels, overview},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -236,6 +236,20 @@ class WonderShiftViewCard extends HTMLElement {
   navigate(path) {
     history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed"));
+  }
+
+  /** Identita patří záznamu, nikdy aktuálně připojenému zařízení. */
+  rideIdentity(ride) {
+    const translate = (this._hass?.language || "").startsWith("cs");
+    const vins = Array.isArray(ride.vehicle_vins) ? ride.vehicle_vins : [];
+    const names = new Set(Array.isArray(ride.vehicle_names) ? ride.vehicle_names : []);
+    for (const vin of vins) {
+      const label = this.config.vehicles?.[vin];
+      if (typeof label === "string" && label.trim()) names.add(label.trim());
+    }
+    const parts = [...names, ...vins.map(v => "VIN " + v)];
+    if (ride.vin_sources?.includes("SIMULATOR")) parts.push(ride.vin_sources.includes("CAN") ? (translate ? "CAN + simulace" : "CAN + simulation") : "SIM");
+    return parts.join(" · ");
   }
 
   display(value, unit) {
@@ -456,7 +470,7 @@ class WonderShiftViewCard extends HTMLElement {
         else this.mapRideIds.delete(ride.id);
         drawOverviewMap();
       };
-      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`);
+      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
       const dot = document.createElement("span");
       dot.setAttribute("aria-hidden", "true");
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
@@ -698,6 +712,8 @@ class WonderShiftViewCard extends HTMLElement {
     this.element(this.body, "strong", summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : this.state.state);
     this.element(this.body, "div", `${this.display(summary.distance_km, "km")} (${summary.distance_source || "—"}) · ${this.duration(summary.duration_s)}`);
     this.element(this.body, "div", `GPS ${this.display(summary.distance_gps_km, "km")} · Odometr ${this.display(summary.odo_start_km, "km")} → ${this.display(summary.odo_end_km, "km")}`);
+    const identity = this.rideIdentity(summary);
+    if (identity) this.element(this.body, "div", identity);
     const attributes = this.state.attributes;
     if (attributes.name) this.element(this.body, "strong", `${attributes.name} · Upravená`);
     if (this._hass.user?.is_admin) {

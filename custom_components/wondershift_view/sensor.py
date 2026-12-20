@@ -1,5 +1,6 @@
 """Stálé entity pro seznam jízd a mapová data právě vybrané jízdy."""
 from homeassistant.components.sensor import SensorEntity
+from .bridge_contact import async_setup_contacts
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -7,6 +8,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     runtime.catalog = CatalogSensor()
     runtime.selected = SelectedSensor()
     async_add_entities([runtime.catalog, runtime.selected])
+    await async_setup_contacts(hass, entry, async_add_entities)
 
 
 class CatalogSensor(SensorEntity):

@@ -1,0 +1,29 @@
+# Alternativa s dynamickými nativními sekcemi (editor HA 2026.11+).
+# Běžné ruční sekce jsou zcela nezávislé na WonderShift.
+title: WonderShift – sekce
+views:
+  - type: sections
+    title: Online
+    path: online
+    icon: mdi:motorbike
+    sections:
+      - strategy:
+          type: custom:wondershift-telemetry
+          source: control
+          group: location
+          display: map
+      - strategy:
+          type: custom:wondershift-telemetry
+          source: control
+          group: telemetry
+          display: entities
+      - strategy:
+          type: custom:wondershift-telemetry
+          source: bridge
+          group: diagnostics
+          display: tiles
+      - type: grid
+        cards:
+          - type: heading
+            heading: Vlastní přehled
+          # Další ručně nastavitelné nativní karty.

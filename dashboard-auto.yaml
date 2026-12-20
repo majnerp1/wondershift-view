@@ -1,0 +1,10 @@
+# Home Assistant: nový dashboard → editor nezpracované konfigurace.
+# Na HA 2026.5+ lze take zvolit WonderShift View v nabídce komunitních dashboardů.
+strategy:
+  type: custom:wondershift-view
+  # Volitelně vlastní mapové podklady z existujícího dashboardu:
+  # map_card:
+  #   base_maps: [...]
+  # Volitelné názvy motorek podle VIN (bez pevného VIN v balíčku):
+  # vehicles:
+  #   ABC1234: Moje motorka

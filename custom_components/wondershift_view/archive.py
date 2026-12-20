@@ -14,6 +14,8 @@ import sqlite3
 from statistics import median
 from xml.etree import ElementTree
 
+from .ride_identity import RideIdentity
+
 SUFFIX = "_full_ride"
 
 
@@ -79,6 +81,7 @@ def feature(kind, coordinates, **properties):
 
 def read_ride(path, zone, detail=False, geometry_only=False, data=None):
     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
+    identity = RideIdentity()
     segments, samples, elevation = [], [], []
     elevation_km = 0.0
     extrema = {}
@@ -106,6 +109,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                 data = json.load(source)
         if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
             raise ValueError("Neplatná kolekce GeoJSON")
+        if not geometry_only:
+            identity.geojson(data)
         profile, previous = [], None
         for item in data["features"]:
             geom = item.get("geometry") or {}
@@ -135,6 +140,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         root = ElementTree.parse(path).getroot()
         if root.tag.split("}")[-1] != "gpx":
             raise ValueError("Neplatný soubor GPX")
+        if not geometry_only:
+            identity.gpx(root)
         segment_number = 1
         for segment in root.findall(".//{*}trkseg"):
             line, profile = [], []
@@ -227,6 +234,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                "distance_source": "ODO" if odo_km is not None else ("GPS" if segments else None),
                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
                "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None)}
+    summary.update(identity.summary())
     if not detail:
         return summary
     if segments:
@@ -270,6 +278,16 @@ class Archive:
     def connect(self):
         db = sqlite3.connect(self.db)
         db.execute("CREATE TABLE IF NOT EXISTS rides (id TEXT PRIMARY KEY, path TEXT, size INTEGER, mtime INTEGER, summary TEXT)")
+        # 0.1.41 mohla indexovat plnou MAC. Odebereme pouze odvozený
+        # klíč ze souhrnu, ne originální záznamy ani jejich historii.
+        if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+            with db:
+                for key, raw in db.execute("SELECT id,summary FROM rides WHERE summary LIKE '%bridge_macs%'").fetchall():
+                    summary = json.loads(raw)
+                    if "bridge_macs" in summary:
+                        del summary["bridge_macs"]
+                        db.execute("UPDATE rides SET summary=? WHERE id=?", (json.dumps(summary, allow_nan=False), key))
+                db.execute("PRAGMA user_version = 4")
         return closing(db)
 
     def scan(self):
@@ -296,7 +314,7 @@ class Archive:
         errors = 0
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
-            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 2
+            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 3
             for key, path in files.items():
                 stat = path.stat()
                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
@@ -310,7 +328,7 @@ class Archive:
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
             if files and not errors and recalculate:
-                db.execute("PRAGMA user_version = 2")
+                db.execute("PRAGMA user_version = 4")
             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
             if files:
                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
@@ -339,6 +357,8 @@ class Archive:
                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
                           **output["summary"]} for output in outputs)
         rides = [ride for ride in rides if ride["id"] not in hidden]
+        for ride in rides:
+            ride.pop("bridge_macs", None)
         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
                       if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
 

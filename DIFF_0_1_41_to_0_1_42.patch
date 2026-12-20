@@ -1,0 +1,698 @@
+--- a/README.md
++++ b/README.md
+@@ -1,10 +1,86 @@
+-# WonderShift View 0.1.41
++# WonderShift View 0.1.42
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
+-## Nové v 0.1.41: automatický dashboard
++## Nové v 0.1.42: libovolný vlastní dashboard s dynamickými bloky
++
++Plně automatický dashboard 0.1.41 stále funguje. Nově můžeš nechat vlastní
++dashboard v režimu standardního HASS editoru a **přidávat jen ty dynamické
++části WonderShift, které potřebuješ**. Ostatní karty, budíky, grafy, mapy,
++tlačítka a rozmístění si upravuj v HASS bez úprav zdrojového kódu.
++
++### 1. Samostatná dynamická karta (doporučeno pro HA 2026.10 a starší)
++
++V existujícím dashboardu otevři Přidat kartu → **WonderShift Telemetry**,
++popřípadě použij Ruční kartu a vlož:
++
++```yaml
++type: custom:wondershift-telemetry-card
++source: bridge
++group: telemetry
++```
++
++Karta vkládá původní nativní HA karty do standardního vertical-stack.
++Přidání nebo odebrání registrované entity automaticky přestaví blok; běžná
++změna hodnoty nevyvolá jeho rekonstrukci. Dostupnost řeší nativní HA karty.
++Samostatnou kartu lze přemístit, smazat nebo změnit její nastavení v editoru.
++Ukázka celého hybridního dashboardu: `dashboard-hybrid.yaml` (URL
++`wondershift-vlastni`, případně změň cesty knihy a analýzy).
++V současném dashboardu nemusíš kopírovat ani měnit knihu jízd či mapy.
++
++### 2. Nativní dynamická sekce
++
++V HA 2026.11+ je podporovaný výběr komunitních automatických sekcí
++v grafickém editoru. Vyber **WonderShift Telemetry**.
++Případně vlož do `sections:` vedle běžných manuálních sekcí:
++
++```yaml
++- strategy:
++    type: custom:wondershift-telemetry
++    source: control
++    group: telemetry
++    display: tiles
++```
++
++Ukázka: `dashboard-sections.yaml`.
++Pokud tvůj frontend nepodporuje strategii sekce, použij samostatnou kartu
++z bodu 1. Generované vnitřní karty se řídí konfigurací bloku; individuální
++ruční karty přidej vedle bloku nebo v jiné manuální sekci.
++
++### Společné možnosti
++
++| Volba | Význam |
++|---|---|
++| source | `all` (výchozí), `bridge`, `control` |
++| device_ids | Seznam ID zařízení z registru HA (nebo jeho plné MAC nebo staršího krátkého suffixu); prázdný = automaticky všechna. Editor vybírá ID registru. |
++| group | `telemetry` (výchozí), `diagnostics`, `controls`, `location`, `saved`, `other`, `all` |
++| display | `entities` (výchozí), `tiles`, `map` (vybere trackery bez ohledu na group) |
++| title | Vlastní volitelný nadpis |
++| show_device_heading | `true` (výchozí), `false` |
++| show_unavailable | `true` zobrazit, `false` skrýt; bez volby se skrývají pouze nedostupné živé hodnoty. Diagnostika zůstává viditelná. |
++| include / exclude | Seznam vzorů entity_id, * a ?; prázdné include = všechny, exclude má přednost. Editor přijímá vzory oddělené čárkou. |
++
++Ve strategii sekce i v samostatné kartě je vizuální editor těchto parametrů.
++Volby ovlivňují pouze zobrazení, nikoli konfiguraci CAN/MQTT, historii či
++záznam jízd. U neplatného/momentálně chybějícího zařízení se nevymýšlí náhradní
++MAC, blok může zůstat prázdný; výchozí režim je automaticky všechna zařízení.
++
++### 3. Plně automatický dashboard
++
++Nadále platí stejný soubor `dashboard-auto.yaml` a stejná strategie
++`custom:wondershift-view`. Původní `dashboard.yaml` zůstává beze změny.
++
++### VIN, nikoli MAC v jízdách
++
++MAC zůstává identitou zařízení v online registrech. View nepřidává MAC
++do záznamů, nezobrazuje ji v knize jízd a neindexuje ji do souhrnu jízdy.
++Pokud ji 0.1.41 dříve přidala do odvozeného SQLite souhrnu, interní migrace
++3 → 4 ji odstraní bez přepočtu tras. Původní GPX/GeoJSON, historie ani
++editace se nemažou a nemění. VIN a jeho zdroj zůstávají volitelné.
++
++## Z 0.1.41: automatický dashboard
+ 
+ Bridge 1.0.0 a Control 0.3.26 již publikují MQTT Discovery. View jejich
+ senzory nepřepisuje a nevytváří druhé kopie. Používá registr zařízení a entit,
+@@ -59,16 +135,15 @@
+ 
+ Existující záznamy, výpočty a editor se nemění. Čte se řídký VIN/VIN_SOURCE
+ z exportu Control 0.3.26 (GeoJSON `properties.esp`, GPX `ww:s/ww:v` ve
+-skupině esp). Případná explicitně exportovaná plná `BRIDGE_MAC` nebo
+-`bridge_mac` se zobrazí také. Aktuální export 0.3.26 plnou MAC do vzorku
+-standardně neobsahuje, takže ji View u takových jízd nechá nevyplněnou.
++skupině esp). MAC se v jízdách neindexuje ani nezobrazuje.
+ Jméno motocyklu může pocházet z explicitního vehicle_name nebo z uživatelské
+ mapy VIN. Více hodnot a simulace jsou rozlišeny; nepřebírá se identita právě
+ připojeného Bridge. Staré GPX/GeoJSON bez metadat, jiné dopravní prostředky,
+ kombinované trasy a upravené jízdy nadále fungují. U složených jízd, které
+ nemají vlastní zaznamenanou identitu, se údaj nedoplňuje odhadem.
+-Index SQLite se jednorázově přepočítá na interní verzi 3; tabulky, GPX,
+-GeoJSON, editace a mapové výpočty se nemění.
++Index SQLite se při přechodu ze starší verze než 3 jednorázově přepočítá
++na interní verzi 4; z indexu 3 se pouze odstraní případná MAC. Schéma tabulky,
++GPX, GeoJSON, editace a mapové výpočty se nemění.
+ 
+ ### Testy
+ 
+@@ -77,7 +152,9 @@
+   dynamické změny registru, přejmenování, hidden/disabled, prázdný registr,
+   nativní karty a nezměněné přesměrování knihy/analýzy.
+ - python tests/test_archive_identity.py — běžný GPX, řídký VIN, simulace,
+-  explicitní MAC, migrace existujícího indexu bez změny výsledků.
++  ignorování MAC, migrace existujícího indexu bez změny výsledků.
++- node tests/section.test.mjs — nezávislé bloky, filtry, zobrazení,
++  registry, registrace a simulovaný editor/karta bez běžné rekonstrukce.
+ - python tests/test_bridge_contact.py — simulace HA MQTT a obnovy kontaktu,
+   více Bridge, neplatné a retained zprávy.
+ - Python compileall a Node syntax check.
+@@ -101,7 +178,7 @@
+ 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
+ 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
+ 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
+-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.41`.
++4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.42`.
+ 
+ ## Archiv a mapa
+ 
+--- a/custom_components/wondershift_view/archive.py
++++ b/custom_components/wondershift_view/archive.py
+@@ -278,6 +278,16 @@
+     def connect(self):
+         db = sqlite3.connect(self.db)
+         db.execute("CREATE TABLE IF NOT EXISTS rides (id TEXT PRIMARY KEY, path TEXT, size INTEGER, mtime INTEGER, summary TEXT)")
++        # 0.1.41 mohla indexovat plnou MAC. Odebereme pouze odvozený
++        # klíč ze souhrnu, ne originální záznamy ani jejich historii.
++        if db.execute("PRAGMA user_version").fetchone()[0] == 3:
++            with db:
++                for key, raw in db.execute("SELECT id,summary FROM rides WHERE summary LIKE '%bridge_macs%'").fetchall():
++                    summary = json.loads(raw)
++                    if "bridge_macs" in summary:
++                        del summary["bridge_macs"]
++                        db.execute("UPDATE rides SET summary=? WHERE id=?", (json.dumps(summary, allow_nan=False), key))
++                db.execute("PRAGMA user_version = 4")
+         return closing(db)
+ 
+     def scan(self):
+@@ -318,7 +328,7 @@
+                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
+                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
+             if files and not errors and recalculate:
+-                db.execute("PRAGMA user_version = 3")
++                db.execute("PRAGMA user_version = 4")
+             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
+             if files:
+                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
+@@ -347,6 +357,8 @@
+                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
+                           **output["summary"]} for output in outputs)
+         rides = [ride for ride in rides if ride["id"] not in hidden]
++        for ride in rides:
++            ride.pop("bridge_macs", None)
+         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
+                       if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
+ 
+--- a/custom_components/wondershift_view/frontend/wondershift-dashboard.js
++++ b/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+@@ -1,4 +1,4 @@
+-/** WonderShift 0.1.41: generujeme konfiguraci nativních HA karet, ne další senzory.
++/** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+  */
+@@ -164,25 +164,202 @@
+       [section([heading(d.name),...detailCards(d,w)])],{subview:true,back_path:base+"/"+d.kind,max_columns:2}))
+   ]};
+ }
+-if(typeof customElements!=="undefined" && !customElements.get("ll-strategy-dashboard-wondershift-view")) {
++/** Volitelné lokální bloky do libovolného dashboardu. Výchozí automatický
++ * dashboard se nemění. Filtry jsou pouze prezentace, nikdy nepotlačují MQTT.
++ */
++const GROUPS = {telemetry:"tele",diagnostics:"system",controls:"state",location:"position",
++  saved:"saved",other:"other",all:"all",tele:"tele",system:"system",state:"state",position:"position"};
++const ORDER = ["system","state","tele","saved","position","other"];
++const unavailable = ["unknown","unavailable","None","none","null","NA","UNKNOWN",""];
++const parsePatterns = value => (Array.isArray(value)?value:typeof value==="string"?value.split(","):[])
++  .filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim());
++function match(pattern,id) {
++  // Podporujeme jen jednoduché globy * a ?. Ostatní znaky jsou doslovné.
++  const escaped = Array.from(pattern,c=>c==="*" ? ".*" : c==="?" ? "." : c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("");
++  return new RegExp("^"+escaped+"$","i").test(id);
++}
++export function generateSection(config,hass) {
++  const w=lang(hass), cards=[];
++  const source=config.source||"all", groupKey=config.group||"telemetry";
++  const group=Object.hasOwn(GROUPS,groupKey)?GROUPS[groupKey]:null;
++  const display=config.display||"entities";
++  if(!["all","bridge","control"].includes(source) || !group || !["entities","tiles","map"].includes(display))
++    return section([empty(hass.language?.startsWith("cs")?"Neplatné nastavení sekce WonderShift.":"Invalid WonderShift section configuration.")]);
++  const include=parsePatterns(config.include),exclude=parsePatterns(config.exclude);
++  const allow=e=>(!include.length || include.some(p=>match(p,e.entity_id))) && !exclude.some(p=>match(p,e.entity_id));
++  const devices=collectDevices(hass,config).filter(d=>source==="all"||d.kind===source);
++  if(config.title) cards.push(heading(String(config.title)));
++  let found=0;
++  for(const d of devices) {
++    const rows=[];
++    for(const g of display==="map"?["position"]:group==="all"?ORDER:[group]) {
++      const es=d.groups[g].filter(allow);
++      if(!es.length) continue;
++      if(display==="map"){
++        const chosen=selectedMap({...d,groups:{...d.groups,position:es}});
++        if(chosen) rows.push(...mapCard([chosen]));
++        continue;
++      }
++      // Výchozí filtr platí jen pro živou telemetrii. Diagnostiku, uložené
++      // hodnoty a historii vidíme i při nedostupnosti (lze přepnout).
++      const hide=config.show_unavailable===false || (config.show_unavailable!==true && g==="tele");
++      if(display==="tiles") {
++        if(group==="all") rows.push(heading(w[g]));
++        for(const e of es) {
++          const tile={type:"tile",entity:e.entity_id};
++          rows.push(hide ? {type:"conditional",conditions:[{condition:"state",entity:e.entity_id,state_not:unavailable}],card:tile} : tile);
++        }
++      } else {
++        const label=w[g];
++        rows.push(...(hide?telemetry(label,es):entities(label,es)));
++      }
++    }
++    if(!rows.length) continue;
++    ++found;
++    if(config.show_device_heading!==false) cards.push(heading(d.name));
++    cards.push(...rows);
++  }
++  if(!found) cards.push(empty(w.empty));
++  return section(cards);
++}
++
++async function registryHass(hass) {
++  // Starší frontend: jednorázový fallback, pokud registry nejsou součástí hass.
++  if(hass.devices && hass.entities) return hass;
++  try {
++    const [devices,entities]=await Promise.all([hass.callWS({type:"config/device_registry/list"}),hass.callWS({type:"config/entity_registry/list"})]);
++    return {...hass,devices,entities};
++  } catch {return hass;}
++}
++
++if(typeof customElements!=="undefined") {
++  const register=(tag,cls)=>{if(!customElements.get(tag)) customElements.define(tag,cls);};
+   class WonderShiftDashboardStrategy extends HTMLElement {
+     static registryDependencies=["devices","entities"];
+     static getCreateSuggestions(){return {title:"WonderShift View",icon:"mdi:motorbike"};}
+-    static async generate(config,hass){
+-      // Frontend HA má vlastní registry. Starší verze: pouze pokud chybí, jednou čteme přes WS.
+-      let h=hass;
+-      if(!hass.devices || !hass.entities) {
+-        try {
+-          const [devices,entities]=await Promise.all([hass.callWS({type:"config/device_registry/list"}),hass.callWS({type:"config/entity_registry/list"})]);
+-          h={...hass,devices,entities};
+-        } catch { /* Bez oprávnění nepoužíváme jiné zdroje, prázdný přehled je bezpečný. */ }
++    static async generate(config,hass){return generateDashboard(config,await registryHass(hass));}
++  }
++  class WonderShiftSectionStrategy extends HTMLElement {
++    static registryDependencies=["devices","entities"];
++    static getStubConfig(){return {type:"custom:wondershift-telemetry",source:"all",group:"telemetry",display:"entities"};}
++    static getConfigElement(){return document.createElement("wondershift-block-editor");}
++    static async generate(config,hass){return generateSection(config,await registryHass(hass));}
++  }
++
++  /** Editor používá nativní ha-form a jeho select/boolean/text selektory.
++   * Nemění neznámé YAML klíče, nepřidává trvalé helpery ani entity.
++   */
++  class WonderShiftBlockEditor extends HTMLElement {
++    setConfig(config) {this._config={...config};this.sync();}
++    set hass(hass) {
++      const refresh=!this._hass || this._hass.devices!==hass.devices || this._hass.entities!==hass.entities || this._hass.language!==hass.language;
++      this._hass=hass;
++      if(this.form) this.form.hass=hass;
++      if(refresh) this.sync();
++    }
++    connectedCallback(){this.sync();}
++    sync() {
++      if(!this.isConnected || !this._config || !this._hass) return;
++      if(!this.form) {
++        this.form=document.createElement("ha-form");
++        this.form.addEventListener("value-changed",e=>this.changed(e));
++        this.append(this.form);
+       }
+-      return generateDashboard(config,h);
+-    }
+-  }
+-  customElements.define("ll-strategy-dashboard-wondershift-view",WonderShiftDashboardStrategy);
++      const cs=lang(this._hass)===words.cs;
++      const w=lang(this._hass);
++      const opts=(arr,multiple=false)=>({select:{options:arr.map(([value,label])=>({value,label})),multiple,mode:"dropdown"}});
++      const selected=Array.isArray(this._config.device_ids)?this._config.device_ids:[];
++      // Zobraz i dříve vybrané zařízení, které je momentálně mimo registr.
++      const options=collectDevices(this._hass).map(d=>[d.id,d.name+" ("+d.kind+")"]);
++      for(const id of selected) if(!options.some(x=>x[0]===id)) options.push([id,id]);
++      this.form.hass=this._hass;
++      this.form.schema=[
++        {name:"source",selector:opts([["all",cs?"Všechny zdroje":"All sources"],["bridge","Bridge"],["control","Control"]])},
++        {name:"device_ids",selector:opts(options,true)},
++        {name:"group",selector:opts([["telemetry",w.tele],["diagnostics",w.system],["controls",w.state],["location",w.position],["saved",w.saved],["other",w.other],["all",cs?"Vše":"All"]])},
++        {name:"display",selector:opts([["entities",cs?"Seznam entit":"Entities"],["tiles",cs?"Dlaždice":"Tiles"],["map",w.map]])},
++        {name:"title",selector:{text:{}}},
++        {name:"show_device_heading",selector:{boolean:{}}},
++        {name:"availability",selector:opts([["auto",cs?"Automaticky":"Automatic"],["yes",cs?"Zobrazovat nedostupné":"Show unavailable"],["no",cs?"Skrýt nedostupné":"Hide unavailable"]])},
++        {name:"include",selector:{text:{}}},
++        {name:"exclude",selector:{text:{}}},
++      ];
++      const labels=cs?{source:"Zdroj",device_ids:"Zařízení (prázdné = všechna)",group:"Skupina parametrů",display:"Zobrazení",title:"Vlastní nadpis",show_device_heading:"Nadpis zařízení",availability:"Nedostupné hodnoty",include:"Pouze entity (vzory, oddělené čárkou)",exclude:"Vynechat entity (vzory, oddělené čárkou)"}:
++        {source:"Source",device_ids:"Devices (empty = all)",group:"Parameter group",display:"Display",title:"Custom title",show_device_heading:"Device heading",availability:"Unavailable values",include:"Include entities (comma-separated patterns)",exclude:"Exclude entities (comma-separated patterns)"};
++      this.form.computeLabel=field=>labels[field.name]||field.name;
++      this.form.data={source:this._config.source||"all",device_ids:selected,group:this._config.group||"telemetry",
++        display:this._config.display||"entities",title:this._config.title||"",show_device_heading:this._config.show_device_heading!==false,
++        availability:this._config.show_unavailable===true?"yes":this._config.show_unavailable===false?"no":"auto",
++        include:parsePatterns(this._config.include).join(", "),exclude:parsePatterns(this._config.exclude).join(", ")};
++    }
++    changed(event) {
++      if(!event.detail?.value || !this._config) return;
++      event.stopPropagation();
++      const value=event.detail.value, next={...this._config};
++      for(const k of ["source","device_ids","group","display","title","show_device_heading"]) {
++        if(k in value) next[k]=value[k];
++      }
++      for(const k of ["include","exclude"]) if(k in value) next[k]=parsePatterns(value[k]);
++      if(value.availability==="yes") next.show_unavailable=true;
++      else if(value.availability==="no") next.show_unavailable=false;
++      else if(value.availability==="auto") delete next.show_unavailable;
++      this._config=next;
++      this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:next},bubbles:true,composed:true}));
++    }
++  }
++
++  /** Alternativa pro starší HA a masonry dashboard: nativní vertical-stack
++   * uvnitř jedné vlastní karty. Při změnách hodnot jen předává hass.
++   */
++  class WonderShiftTelemetryCard extends HTMLElement {
++    static getStubConfig(){return {type:"custom:wondershift-telemetry-card",source:"all",group:"telemetry",display:"entities"};}
++    static getConfigElement(){return document.createElement("wondershift-block-editor");}
++    setConfig(config) {this._config={...config};this.rebuild();}
++    connectedCallback(){this.rebuild();}
++    disconnectedCallback(){this._generation=(this._generation||0)+1;this._building=false;}
++    set hass(hass) {
++      const registryChanged=!this._hass || this._hass.devices!==hass.devices || this._hass.entities!==hass.entities || this._hass.language!==hass.language;
++      this._hass=hass;
++      if(this._card) this._card.hass=hass;
++      if(registryChanged || (!this._attempted&&!this._building)) this.rebuild();
++    }
++    getCardSize(){return this._card?.getCardSize?.()||3;}
++    async rebuild() {
++      if(!this.isConnected || !this._hass || !this._config) return;
++      const token=this._generation=(this._generation||0)+1;
++      this._building=true;this._attempted=true;
++      try {
++        const hass=await registryHass(this._hass), helpers=await window.loadCardHelpers();
++        const cards=generateSection(this._config,hass).cards.map(c=>c.type==="heading"?
++          {type:"markdown",content:"**"+String(c.heading).replace(/[*_~`<>]/g," ")+"**"}:c);
++        const child=await helpers.createCardElement({type:"vertical-stack",cards});
++        if(token!==this._generation || !this.isConnected) return;
++        this._card=child;child.hass=this._hass;this.replaceChildren(child);
++      } catch {
++        if(token===this._generation && this.isConnected) {
++          this._card=null;
++          const error=document.createElement("ha-card");
++          error.textContent=lang(this._hass)===words.cs?"Dynamický blok se nepodařilo načíst.":"Could not load the dynamic block.";
++          this.replaceChildren(error);
++        }
++      } finally {if(token===this._generation) this._building=false;}
++    }
++  }
++
++  register("ll-strategy-dashboard-wondershift-view",WonderShiftDashboardStrategy);
++  register("ll-strategy-section-wondershift-telemetry",WonderShiftSectionStrategy);
++  register("wondershift-block-editor",WonderShiftBlockEditor);
++  register("wondershift-telemetry-card",WonderShiftTelemetryCard);
+   window.customStrategies=window.customStrategies||[];
+-  window.customStrategies.push({type:"wondershift-view",strategyType:"dashboard",name:"WonderShift View",
+-    description:"Dynamic Bridge and Control telemetry, ride log and analysis",
+-    documentationURL:"https://github.com/majnerp1/wondershift-view"});
+-}
++  if(!window.customStrategies.some(x=>x.type==="wondershift-view"&&x.strategyType==="dashboard"))
++    window.customStrategies.push({type:"wondershift-view",strategyType:"dashboard",name:"WonderShift View",
++      description:"Dynamic Bridge and Control telemetry, ride log and analysis",
++      documentationURL:"https://github.com/majnerp1/wondershift-view"});
++  if(!window.customStrategies.some(x=>x.type==="wondershift-telemetry"&&x.strategyType==="section"))
++    window.customStrategies.push({type:"wondershift-telemetry",strategyType:"section",name:"WonderShift Telemetry",
++      description:"Dynamic native Bridge and Control section"});
++  window.customCards=window.customCards||[];
++  if(!window.customCards.some(x=>x.type==="wondershift-telemetry-card"))
++    window.customCards.push({type:"wondershift-telemetry-card",name:"WonderShift Telemetry",
++      description:"Dynamic Bridge and Control block",preview:true});
++}
+--- a/custom_components/wondershift_view/frontend/wondershift-view-card.js
++++ b/custom_components/wondershift_view/frontend/wondershift-view-card.js
+@@ -1,5 +1,5 @@
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.41";
+-import { rideColor } from "./route-map.js?v=0.1.41";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.42";
++import { rideColor } from "./route-map.js?v=0.1.42";
+ 
+ /** Kniha jízd, mapy a grafy pro dashboard HA. */
+ class WonderShiftViewCard extends HTMLElement {
+@@ -151,7 +151,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.41", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.42", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, overview},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -249,7 +249,6 @@
+     }
+     const parts = [...names, ...vins.map(v => "VIN " + v)];
+     if (ride.vin_sources?.includes("SIMULATOR")) parts.push(ride.vin_sources.includes("CAN") ? (translate ? "CAN + simulace" : "CAN + simulation") : "SIM");
+-    for (const mac of ride.bridge_macs || []) parts.push("Bridge " + mac);
+     return parts.join(" · ");
+   }
+ 
+--- a/custom_components/wondershift_view/manifest.json
++++ b/custom_components/wondershift_view/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.41",
++  "version": "0.1.42",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+--- a/custom_components/wondershift_view/ride_identity.py
++++ b/custom_components/wondershift_view/ride_identity.py
+@@ -12,7 +12,6 @@
+     def __init__(self):
+         self.vins = set()
+         self.sources = set()
+-        self.macs = set()
+         self.names = set()
+ 
+     def observe(self, data):
+@@ -26,11 +25,6 @@
+         source = data.get("VIN_SOURCE", data.get("vin_source"))
+         if source in ("CAN", "SIMULATOR"):
+             self.sources.add(source)
+-        mac = data.get("BRIDGE_MAC", data.get("bridge_mac"))
+-        if isinstance(mac, str):
+-            clean = mac.strip().replace(":", "").replace("-", "").lower()
+-            if re.fullmatch(r"[0-9a-f]{12}", clean) and clean not in ("000000000000","ffffffffffff"):
+-                self.macs.add(clean)
+         name = data.get("vehicle_name")
+         if isinstance(name, str) and 0 < len(name.strip()) <= 120:
+             self.names.add(name.strip())
+@@ -50,7 +44,7 @@
+             for v in sample.findall(WW + "v"):
+                 if v.get("g") == "esp":
+                     key = v.get("id")
+-                    if key in ("VIN", "VIN_SOURCE", "BRIDGE_MAC", "vehicle_name"):
++                    if key in ("VIN", "VIN_SOURCE", "vehicle_name"):
+                         fields[key] = v.text
+             self.observe(fields)
+ 
+@@ -58,5 +52,5 @@
+         # Prázdné klíče se nepřidávají: ostatní GPX/GeoJSON zůstanou jako dosud.
+         return {key: sorted(items) for key, items in (
+             ("vehicle_vins",self.vins),("vin_sources",self.sources),
+-            ("bridge_macs",self.macs),("vehicle_names",self.names),
++            ("vehicle_names",self.names),
+         ) if items}
+--- /dev/null
++++ b/dashboard-hybrid.yaml
+@@ -0,0 +1,60 @@
++# Ukázka vlastního dashboardu: běžné nativní karty + automatické bloky.
++# Použitelná i tam, kde HA ještě nenabízí automatické sekce v editoru.
++# Přidávej, přesouvej a upravuj další standardní karty libovolně.
++title: WonderShift – vlastní
++views:
++  - title: Přehled
++    path: online
++    type: sections
++    icon: mdi:motorbike
++    sections:
++      - type: grid
++        cards:
++          - type: heading
++            heading: Control – online
++          - type: custom:wondershift-telemetry-card
++            source: control
++            group: telemetry
++            display: entities
++            grid_options:
++              columns: full
++          - type: custom:wondershift-telemetry-card
++            source: control
++            group: location
++            display: map
++            grid_options:
++              columns: full
++      - type: grid
++        cards:
++          - type: heading
++            heading: Bridge – diagnostika
++          - type: custom:wondershift-telemetry-card
++            source: bridge
++            group: diagnostics
++            display: entities
++            grid_options:
++              columns: full
++      # Sem patří další vlastní nativní karty.
++  - title: Kniha jízd
++    path: prehled-jizd
++    type: sections
++    sections:
++      - type: grid
++        cards:
++          - type: custom:wondershift-view-card
++            mode: book
++            detail_path: /wondershift-vlastni/analize
++            grid_options:
++              columns: full
++  - title: Analýza jízd
++    path: analize
++    type: sections
++    sections:
++      - type: grid
++        cards:
++          - type: custom:wondershift-view-card
++            mode: detail
++            book_path: /wondershift-vlastni/prehled-jizd
++            grid_options:
++              columns: full
++# Při jiné URL dashboardu uprav pouze cesty knihy/analýzy.
+--- /dev/null
++++ b/dashboard-sections.yaml
+@@ -0,0 +1,29 @@
++# Alternativa s dynamickými nativními sekcemi (editor HA 2026.11+).
++# Běžné ruční sekce jsou zcela nezávislé na WonderShift.
++title: WonderShift – sekce
++views:
++  - type: sections
++    title: Online
++    path: online
++    icon: mdi:motorbike
++    sections:
++      - strategy:
++          type: custom:wondershift-telemetry
++          source: control
++          group: location
++          display: map
++      - strategy:
++          type: custom:wondershift-telemetry
++          source: control
++          group: telemetry
++          display: entities
++      - strategy:
++          type: custom:wondershift-telemetry
++          source: bridge
++          group: diagnostics
++          display: tiles
++      - type: grid
++        cards:
++          - type: heading
++            heading: Vlastní přehled
++          # Další ručně nastavitelné nativní karty.
+--- /dev/null
++++ b/tests/section.test.mjs
+@@ -0,0 +1,91 @@
++import assert from "node:assert/strict";
++import {generateSection} from "../custom_components/wondershift_view/frontend/wondershift-dashboard.js";
++const a="112233445566",b="aabbccddeeff";
++const ha={language:"cs",devices:{
++  b1:{name:"WonderShift Bridge "+a},b2:{name:"WonderShift Bridge "+b},
++  c1:{name:"WonderShift Control · "+a},other:{name:"Lamp"}
++},entities:{}};
++function add(device,name,extra={}) {
++  ha.entities[name]={device_id:device,entity_id:name,platform:"mqtt",...extra};return name;
++}
++const rpm=add("b1","sensor.wondershift_bridge_"+a+"_rpm");
++const heat=add("b1","sensor.wondershift_bridge_"+a+"_coolant");
++const extra=add("b2","sensor.wondershift_bridge_"+b+"_special",{unique_id:"wondershift-"+b+"_dbc_X"});
++const control=add("c1","sensor.wondershift_control_"+a+"_rpm");
++const diag=add("b1","sensor.wondershift_bridge_"+a+"_uptime");
++const tracker=add("c1","device_tracker.wondershift_control_"+a+"_posledni_znama_poloha_motorky");
++add("other","sensor.unrelated");
++const hidden=add("b1","sensor.wondershift_bridge_"+a+"_hidden",{hidden_by:"user"});
++const disabled=add("b1","sensor.wondershift_bridge_"+a+"_disabled",{disabled_by:"user"});
++const result=(cfg={})=>generateSection(cfg,ha);
++const json=cfg=>JSON.stringify(result(cfg));
++assert.equal(result({source:"bridge"}).type,"grid");
++assert(json({source:"bridge"}).includes(rpm));
++assert(json({source:"bridge"}).includes(extra));
++assert(!json({source:"bridge"}).includes(control));
++assert(!json({source:"bridge"}).includes(diag));
++assert(!json().includes(hidden)&&!json().includes(disabled)&&!json().includes("unrelated"));
++assert(json({source:"control"}).includes(control));
++assert(json({device_ids:["b1"]}).includes(rpm)&&!json({device_ids:["b1"]}).includes(extra));
++assert(json({device_ids:[b]}).includes(extra)&&!json({device_ids:[b]}).includes(rpm));
++assert(json({group:"diagnostics"}).includes(diag)&&!json({group:"diagnostics"}).includes(rpm));
++assert(json({group:"all"}).includes(rpm)&&json({group:"all"}).includes(diag));
++assert(json({source:"bridge",include:["*_rpm"]}).includes(rpm)&&!json({source:"bridge",include:["*_rpm"]}).includes(heat));
++assert(!json({exclude:"*_rpm, *_coolant"}).includes(rpm)&&json({exclude:"*_rpm, *_coolant"}).includes(extra));
++assert(!json({include:"sensorX*"}).includes(rpm)); // literal dot is not wildcard
++assert(json({include:"sensor.wondershift_bridge_"+a+"_rp?"}).includes(rpm));
++assert.equal(result({source:"bridge",show_unavailable:true}).cards.find(c=>c.type==="entities").type,"entities");
++assert(result({source:"bridge",display:"tiles"}).cards.some(c=>c.type==="conditional"&&c.card.type==="tile"));
++assert(result({source:"bridge",display:"tiles",show_unavailable:true}).cards.some(c=>c.type==="tile"));
++assert(result({source:"control",display:"map"}).cards.some(c=>c.type==="map"&&c.entities[0].entity===tracker));
++assert(!result({show_device_heading:false}).cards.some(c=>c.type==="heading"));
++assert.equal(result({title:"Moje sekce"}).cards[0].heading,"Moje sekce");
++assert.equal(result({group:"toString"}).cards[0].type,"markdown");
++delete ha.entities[extra];
++assert(!json().includes(extra));
++assert(!json({source:"bridge",include:"*nevermatches"}).includes(rpm));
++
++// Registrace, editor a fallback karta: simulujeme pouze DOM a nativní helper HA.
++const elements=new Map(), events=[];
++class Element {
++  isConnected=true;
++  children=[];
++  append(e){this.children.push(e);}
++  replaceChildren(...e){this.children=e;}
++  addEventListener(){}
++  dispatchEvent(e){events.push(e);return true;}
++}
++globalThis.HTMLElement=Element;
++globalThis.customElements={get:x=>elements.get(x),define:(x,cls)=>elements.set(x,cls)};
++globalThis.document={createElement:x=>elements.has(x)?new (elements.get(x))():new Element()};
++globalThis.window={};
++let builds=0;
++window.loadCardHelpers=async()=>({createCardElement:async cfg=>{builds++;return {cfg,hass:null,getCardSize:()=>3};}});
++await import("../custom_components/wondershift_view/frontend/wondershift-dashboard.js?test-dom");
++assert(elements.has("ll-strategy-dashboard-wondershift-view"));
++assert(elements.has("ll-strategy-section-wondershift-telemetry"));
++assert(window.customStrategies.some(x=>x.strategyType==="section"));
++assert(window.customCards.some(x=>x.type==="wondershift-telemetry-card"));
++const Strategy=elements.get("ll-strategy-section-wondershift-telemetry");
++assert((await Strategy.generate(Strategy.getStubConfig(),ha)).cards.length);
++const editor=Strategy.getConfigElement();
++editor.setConfig({type:"custom:wondershift-telemetry",future_option:123});
++editor.hass=ha;
++assert(editor.form.schema.some(x=>x.name==="device_ids"));
++editor.changed({detail:{value:{source:"bridge",device_ids:["b1"],group:"diagnostics",include:"*_uptime, *_cpu1",availability:"no"}},stopPropagation(){}});
++assert.equal(events.at(-1).detail.config.future_option,123);
++assert.deepEqual(events.at(-1).detail.config.include,["*_uptime","*_cpu1"]);
++assert.equal(events.at(-1).detail.config.show_unavailable,false);
++const card=new (elements.get("wondershift-telemetry-card"))();
++card.setConfig({type:"custom:wondershift-telemetry-card",source:"bridge"});
++card.hass=ha;
++await new Promise(r=>setTimeout(r,0));
++assert(card._card.cfg.type==="vertical-stack" && builds===1);
++card.hass={...ha,states:{[rpm]:{state:"42"}}};
++assert(builds===1); // hodnoty samotné karty neregenerují
++assert.equal(card._card.hass.states[rpm].state,"42");
++const next={...ha,entities:{...ha.entities}};
++delete next.entities[rpm];card.hass=next;
++await new Promise(r=>setTimeout(r,0));
++assert(builds===2&&!JSON.stringify(card._card.cfg).includes(rpm));
++console.log("PASS sections/card: zdroj, skupina, výběr HW, vzory include/exclude, dlaždice/mapa, dostupnost, registrace, editor, aktualizace registru bez rekonstrukce při změně hodnot.");
+--- a/tests/test_archive_identity.py
++++ b/tests/test_archive_identity.py
+@@ -29,7 +29,7 @@
+             old=read_ride(a,timezone.utc,detail=True)
+             new=read_ride(b,timezone.utc,detail=True)
+             self.assertEqual(new["summary"].pop("vehicle_vins"),["ABC1234"])
+-            self.assertEqual(new["summary"].pop("bridge_macs"),["1234567890ab"])
++            self.assertNotIn("bridge_macs",new["summary"])
+             self.assertEqual(new["summary"].pop("vin_sources"),["CAN"])
+             self.assertEqual(new,old)
+             self.assertEqual(read_ride(a,timezone.utc,geometry_only=True),read_ride(b,timezone.utc,geometry_only=True))
+@@ -61,9 +61,22 @@
+             rides,errs=archive.scan()
+             self.assertEqual(errs,0)
+             self.assertEqual(rides[0]["vehicle_vins"],["ABC1234"])
+-            self.assertEqual(archive.detail("ride")["summary"]["bridge_macs"],["1234567890ab"])
++            self.assertNotIn("bridge_macs",archive.detail("ride")["summary"])
+             with archive.connect() as db:
+-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
++                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
++
++    def test_strip_legacy_mac_without_rescan(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)/"rides";root.mkdir()
++            archive=Archive(root,Path(work)/"rides.db",timezone.utc)
++            with archive.connect() as db,db:
++                db.execute("INSERT INTO rides VALUES (?,?,?,?,?)",("ride","ride.gpx",1,2,json.dumps({"start_at":None,"vehicle_vins":["ABC1234"],"bridge_macs":["1234567890ab"]})))
++                db.execute("PRAGMA user_version=3")
++            with archive.connect() as db:
++                result=json.loads(db.execute("SELECT summary FROM rides").fetchone()[0])
++                self.assertEqual(result,{"start_at":None,"vehicle_vins":["ABC1234"]})
++                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
++            self.assertNotIn("bridge_macs",archive.list()[0])
+ 
+ if __name__=="__main__":
+     unittest.main()

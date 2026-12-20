@@ -1,0 +1,60 @@
+# Ukázka vlastního dashboardu: běžné nativní karty + automatické bloky.
+# Použitelná i tam, kde HA ještě nenabízí automatické sekce v editoru.
+# Přidávej, přesouvej a upravuj další standardní karty libovolně.
+title: WonderShift – vlastní
+views:
+  - title: Přehled
+    path: online
+    type: sections
+    icon: mdi:motorbike
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Control – online
+          - type: custom:wondershift-telemetry-card
+            source: control
+            group: telemetry
+            display: entities
+            grid_options:
+              columns: full
+          - type: custom:wondershift-telemetry-card
+            source: control
+            group: location
+            display: map
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading: Bridge – diagnostika
+          - type: custom:wondershift-telemetry-card
+            source: bridge
+            group: diagnostics
+            display: entities
+            grid_options:
+              columns: full
+      # Sem patří další vlastní nativní karty.
+  - title: Kniha jízd
+    path: prehled-jizd
+    type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: custom:wondershift-view-card
+            mode: book
+            detail_path: /wondershift-vlastni/analize
+            grid_options:
+              columns: full
+  - title: Analýza jízd
+    path: analize
+    type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: custom:wondershift-view-card
+            mode: detail
+            book_path: /wondershift-vlastni/prehled-jizd
+            grid_options:
+              columns: full
+# Při jiné URL dashboardu uprav pouze cesty knihy/analýzy.

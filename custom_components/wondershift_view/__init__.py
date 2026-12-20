@@ -24,13 +24,14 @@ async def async_setup(hass, config):
     frontend = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js")
+        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js")
     ] + [
         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
     ])
     integration = await async_get_integration(hass, DOMAIN)
     version = integration.manifest["version"]
     add_extra_js_url(hass, f"/wondershift-view/wondershift-view-card.js?v={version}")
+    add_extra_js_url(hass, f"/wondershift-view/wondershift-dashboard.js?v={version}")
     websocket_api.async_register_command(hass, async_routes)
     websocket_api.async_register_command(hass, async_edit_ride)
     return True

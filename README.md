@@ -1,8 +1,169 @@
-# WonderShift View 0.1.40
+# WonderShift View 0.1.42
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## Nové v 0.1.42: libovolný vlastní dashboard s dynamickými bloky
+
+Plně automatický dashboard 0.1.41 stále funguje. Nově můžeš nechat vlastní
+dashboard v režimu standardního HASS editoru a **přidávat jen ty dynamické
+části WonderShift, které potřebuješ**. Ostatní karty, budíky, grafy, mapy,
+tlačítka a rozmístění si upravuj v HASS bez úprav zdrojového kódu.
+
+### 1. Samostatná dynamická karta (doporučeno pro HA 2026.10 a starší)
+
+V existujícím dashboardu otevři Přidat kartu → **WonderShift Telemetry**,
+popřípadě použij Ruční kartu a vlož:
+
+```yaml
+type: custom:wondershift-telemetry-card
+source: bridge
+group: telemetry
+```
+
+Karta vkládá původní nativní HA karty do standardního vertical-stack.
+Přidání nebo odebrání registrované entity automaticky přestaví blok; běžná
+změna hodnoty nevyvolá jeho rekonstrukci. Dostupnost řeší nativní HA karty.
+Samostatnou kartu lze přemístit, smazat nebo změnit její nastavení v editoru.
+Ukázka celého hybridního dashboardu: `dashboard-hybrid.yaml` (URL
+`wondershift-vlastni`, případně změň cesty knihy a analýzy).
+V současném dashboardu nemusíš kopírovat ani měnit knihu jízd či mapy.
+
+### 2. Nativní dynamická sekce
+
+V HA 2026.11+ je podporovaný výběr komunitních automatických sekcí
+v grafickém editoru. Vyber **WonderShift Telemetry**.
+Případně vlož do `sections:` vedle běžných manuálních sekcí:
+
+```yaml
+- strategy:
+    type: custom:wondershift-telemetry
+    source: control
+    group: telemetry
+    display: tiles
+```
+
+Ukázka: `dashboard-sections.yaml`.
+Pokud tvůj frontend nepodporuje strategii sekce, použij samostatnou kartu
+z bodu 1. Generované vnitřní karty se řídí konfigurací bloku; individuální
+ruční karty přidej vedle bloku nebo v jiné manuální sekci.
+
+### Společné možnosti
+
+| Volba | Význam |
+|---|---|
+| source | `all` (výchozí), `bridge`, `control` |
+| device_ids | Seznam ID zařízení z registru HA (nebo jeho plné MAC nebo staršího krátkého suffixu); prázdný = automaticky všechna. Editor vybírá ID registru. |
+| group | `telemetry` (výchozí), `diagnostics`, `controls`, `location`, `saved`, `other`, `all` |
+| display | `entities` (výchozí), `tiles`, `map` (vybere trackery bez ohledu na group) |
+| title | Vlastní volitelný nadpis |
+| show_device_heading | `true` (výchozí), `false` |
+| show_unavailable | `true` zobrazit, `false` skrýt; bez volby se skrývají pouze nedostupné živé hodnoty. Diagnostika zůstává viditelná. |
+| include / exclude | Seznam vzorů entity_id, * a ?; prázdné include = všechny, exclude má přednost. Editor přijímá vzory oddělené čárkou. |
+
+Ve strategii sekce i v samostatné kartě je vizuální editor těchto parametrů.
+Volby ovlivňují pouze zobrazení, nikoli konfiguraci CAN/MQTT, historii či
+záznam jízd. U neplatného/momentálně chybějícího zařízení se nevymýšlí náhradní
+MAC, blok může zůstat prázdný; výchozí režim je automaticky všechna zařízení.
+
+### 3. Plně automatický dashboard
+
+Nadále platí stejný soubor `dashboard-auto.yaml` a stejná strategie
+`custom:wondershift-view`. Původní `dashboard.yaml` zůstává beze změny.
+
+### VIN, nikoli MAC v jízdách
+
+MAC zůstává identitou zařízení v online registrech. View nepřidává MAC
+do záznamů, nezobrazuje ji v knize jízd a neindexuje ji do souhrnu jízdy.
+Pokud ji 0.1.41 dříve přidala do odvozeného SQLite souhrnu, interní migrace
+3 → 4 ji odstraní bez přepočtu tras. Původní GPX/GeoJSON, historie ani
+editace se nemažou a nemění. VIN a jeho zdroj zůstávají volitelné.
+
+## Z 0.1.41: automatický dashboard
+
+Bridge 1.0.0 a Control 0.3.26 již publikují MQTT Discovery. View jejich
+senzory nepřepisuje a nevytváří druhé kopie. Používá registr zařízení a entit,
+standardní HA karty (entities, map, heading, button, conditional, entity-filter)
+a strategii pro dynamické sestavení dashboardu. Jediná nová vlastní
+diagnostická entita pro každý Bridge je čas posledního přímého MQTT kontaktu.
+
+### Instalace / zkouška bez poškození existujícího dashboardu
+
+1. Aktualizuj složku integrace a restartuj HA jako dříve. Neměň cestu k
+   archivu ani nemaž stávající MQTT zprávy, entity, dashboard, pomocníky nebo
+   SQLite. Doporučená záloha původní složky integrace a indexu.
+2. V HA (2026.5+) otevři **Nastavení → Dashboardy → Přidat dashboard**,
+   z nabídky komunitních dashboardů vyber **WonderShift View**. Použít lze
+   i nový prázdný dashboard a jeho editor nezpracované konfigurace s
+   obsahem souboru `dashboard-auto.yaml`. Nejdřív založ nový dashboard
+   vedle původního. Původní `dashboard.yaml` zůstává beze změny.
+3. Záložky Online, Kniha jízd, Analýza jízd, Control a Bridge jsou vytvořené
+   automaticky. V Online klikni na tlačítko zařízení pro detail. V Control
+   a Bridge jsou samostatné skupiny všech rozpoznaných zařízení. Žádné
+   názvy entit s pevnou MAC ani pomocníci se nekopírují z původního YAML.
+4. Nové či odebrané entity se projeví po změně registru na HA, který
+   automatickou regeneraci strategií podporuje. Pokud je starší frontend
+   ještě neobnovil, obnov stránku. Změny samotných hodnot obsluhují nativní
+   karty. Neplatné a nedostupné telemetrické hodnoty živý přehled skryje;
+   diagnostika nedostupnosti a historie zůstávají. Pokud výrobce neodstraní
+   retained discovery (např. starý Control), může entita zůstat v registru;
+   View ji nemaže. Známé retained hodnoty (např. palivo, odometr, tlak či napětí)
+   mají vlastní kartu „Poslední uložené hodnoty“. Ostatní senzory respektují
+   dostupnost publikovanou zdrojem; View neodvozuje čas živého vzorku z hodnoty.
+5. Poslední kontakt Bridge se uloží až při skutečném přijetí neprázdné
+   systémové zprávy s plnou 12znakovou MAC v topicu a platnou dobou běhu.
+   Retained zprávu při přihlášení ignoruje. Hodnota se obnovuje po restartu
+   HA. Starší 4znakové identity se mohou zobrazit ve stávajícím registru,
+   ale nevytváříme jim nový kontakt ani je automaticky nepárujeme s plnou MAC.
+6. Vlastní mapové podklady z existujícího dashboardu jednorázově zkopíruj do
+   `strategy.map_card` (stejný blok pro knihu i analýzu); výchozí podklady
+   EOX/ČÚZK a OSM zůstávají. API klíč Mapy.com z osobního YAML není součástí
+   veřejného balíčku. Volitelně lze do `strategy.vehicles` vložit mapu
+   VIN → uživatelský název motocyklu, např. `ABC1234: Moje motorka`.
+   VIN se zobrazuje i bez této volby; model motocyklu se z krátkého VIN neodhaduje.
+
+Při spojení plné MAC Bridge a Control zobrazují Online primárně telemetrii
+Control. Při ztrátě všech odpovídajících živých stavových senzorů záznamu
+zobrazí nativní podmíněná karta přímou telemetrii Bridge. Pokud dostupnost
+Control nelze zjistit, zobrazí oba jasně oddělené zdroje. Nikdy neslučuje
+různé MAC podle pouhé koncovky. Záložky jednotlivých zdrojů zůstávají nezávislé.
+Nativní dashboard využívá češtinu/angličtinu podle HA; stávající české
+texty v kartě archivu nebyly v této verzi překládány.
+
+### Jízdy – jen volitelná identita
+
+Existující záznamy, výpočty a editor se nemění. Čte se řídký VIN/VIN_SOURCE
+z exportu Control 0.3.26 (GeoJSON `properties.esp`, GPX `ww:s/ww:v` ve
+skupině esp). MAC se v jízdách neindexuje ani nezobrazuje.
+Jméno motocyklu může pocházet z explicitního vehicle_name nebo z uživatelské
+mapy VIN. Více hodnot a simulace jsou rozlišeny; nepřebírá se identita právě
+připojeného Bridge. Staré GPX/GeoJSON bez metadat, jiné dopravní prostředky,
+kombinované trasy a upravené jízdy nadále fungují. U složených jízd, které
+nemají vlastní zaznamenanou identitu, se údaj nedoplňuje odhadem.
+Index SQLite se při přechodu ze starší verze než 3 jednorázově přepočítá
+na interní verzi 4; z indexu 3 se pouze odstraní případná MAC. Schéma tabulky,
+GPX, GeoJSON, editace a mapové výpočty se nemění.
+
+### Testy
+
+Hostové testy v adresáři tests:
+- node tests/dashboard.test.mjs — více zařízení, plná i krátká identita,
+  dynamické změny registru, přejmenování, hidden/disabled, prázdný registr,
+  nativní karty a nezměněné přesměrování knihy/analýzy.
+- python tests/test_archive_identity.py — běžný GPX, řídký VIN, simulace,
+  ignorování MAC, migrace existujícího indexu bez změny výsledků.
+- node tests/section.test.mjs — nezávislé bloky, filtry, zobrazení,
+  registry, registrace a simulovaný editor/karta bez běžné rekonstrukce.
+- python tests/test_bridge_contact.py — simulace HA MQTT a obnovy kontaktu,
+  více Bridge, neplatné a retained zprávy.
+- Python compileall a Node syntax check.
+
+Skutečná instalace na HA, MQTT Discovery v uživatelské síti a vizuální
+ověření dashboardu zatím neproběhly (HA runtime zde není dostupný).
+První zkoušku proveď ve vedlejším dashboardu. Při případném návratu stačí
+vrátit původní složku integrace; index zůstává kompatibilní (stejná tabulka),
+přidané metadatové klíče stará karta ignoruje.
 
 ## První instalace
 
@@ -17,7 +178,7 @@ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, napří
 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.40`.
+4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.42`.
 
 ## Archiv a mapa
 

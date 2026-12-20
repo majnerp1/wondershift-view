@@ -1,0 +1,913 @@
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,92 @@
+-# WonderShift View 0.1.40
++# WonderShift View 0.1.41
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
++
++## Nové v 0.1.41: automatický dashboard
++
++Bridge 1.0.0 a Control 0.3.26 již publikují MQTT Discovery. View jejich
++senzory nepřepisuje a nevytváří druhé kopie. Používá registr zařízení a entit,
++standardní HA karty (entities, map, heading, button, conditional, entity-filter)
++a strategii pro dynamické sestavení dashboardu. Jediná nová vlastní
++diagnostická entita pro každý Bridge je čas posledního přímého MQTT kontaktu.
++
++### Instalace / zkouška bez poškození existujícího dashboardu
++
++1. Aktualizuj složku integrace a restartuj HA jako dříve. Neměň cestu k
++   archivu ani nemaž stávající MQTT zprávy, entity, dashboard, pomocníky nebo
++   SQLite. Doporučená záloha původní složky integrace a indexu.
++2. V HA (2026.5+) otevři **Nastavení → Dashboardy → Přidat dashboard**,
++   z nabídky komunitních dashboardů vyber **WonderShift View**. Použít lze
++   i nový prázdný dashboard a jeho editor nezpracované konfigurace s
++   obsahem souboru `dashboard-auto.yaml`. Nejdřív založ nový dashboard
++   vedle původního. Původní `dashboard.yaml` zůstává beze změny.
++3. Záložky Online, Kniha jízd, Analýza jízd, Control a Bridge jsou vytvořené
++   automaticky. V Online klikni na tlačítko zařízení pro detail. V Control
++   a Bridge jsou samostatné skupiny všech rozpoznaných zařízení. Žádné
++   názvy entit s pevnou MAC ani pomocníci se nekopírují z původního YAML.
++4. Nové či odebrané entity se projeví po změně registru na HA, který
++   automatickou regeneraci strategií podporuje. Pokud je starší frontend
++   ještě neobnovil, obnov stránku. Změny samotných hodnot obsluhují nativní
++   karty. Neplatné a nedostupné telemetrické hodnoty živý přehled skryje;
++   diagnostika nedostupnosti a historie zůstávají. Pokud výrobce neodstraní
++   retained discovery (např. starý Control), může entita zůstat v registru;
++   View ji nemaže. Známé retained hodnoty (např. palivo, odometr, tlak či napětí)
++   mají vlastní kartu „Poslední uložené hodnoty“. Ostatní senzory respektují
++   dostupnost publikovanou zdrojem; View neodvozuje čas živého vzorku z hodnoty.
++5. Poslední kontakt Bridge se uloží až při skutečném přijetí neprázdné
++   systémové zprávy s plnou 12znakovou MAC v topicu a platnou dobou běhu.
++   Retained zprávu při přihlášení ignoruje. Hodnota se obnovuje po restartu
++   HA. Starší 4znakové identity se mohou zobrazit ve stávajícím registru,
++   ale nevytváříme jim nový kontakt ani je automaticky nepárujeme s plnou MAC.
++6. Vlastní mapové podklady z existujícího dashboardu jednorázově zkopíruj do
++   `strategy.map_card` (stejný blok pro knihu i analýzu); výchozí podklady
++   EOX/ČÚZK a OSM zůstávají. API klíč Mapy.com z osobního YAML není součástí
++   veřejného balíčku. Volitelně lze do `strategy.vehicles` vložit mapu
++   VIN → uživatelský název motocyklu, např. `ABC1234: Moje motorka`.
++   VIN se zobrazuje i bez této volby; model motocyklu se z krátkého VIN neodhaduje.
++
++Při spojení plné MAC Bridge a Control zobrazují Online primárně telemetrii
++Control. Při ztrátě všech odpovídajících živých stavových senzorů záznamu
++zobrazí nativní podmíněná karta přímou telemetrii Bridge. Pokud dostupnost
++Control nelze zjistit, zobrazí oba jasně oddělené zdroje. Nikdy neslučuje
++různé MAC podle pouhé koncovky. Záložky jednotlivých zdrojů zůstávají nezávislé.
++Nativní dashboard využívá češtinu/angličtinu podle HA; stávající české
++texty v kartě archivu nebyly v této verzi překládány.
++
++### Jízdy – jen volitelná identita
++
++Existující záznamy, výpočty a editor se nemění. Čte se řídký VIN/VIN_SOURCE
++z exportu Control 0.3.26 (GeoJSON `properties.esp`, GPX `ww:s/ww:v` ve
++skupině esp). Případná explicitně exportovaná plná `BRIDGE_MAC` nebo
++`bridge_mac` se zobrazí také. Aktuální export 0.3.26 plnou MAC do vzorku
++standardně neobsahuje, takže ji View u takových jízd nechá nevyplněnou.
++Jméno motocyklu může pocházet z explicitního vehicle_name nebo z uživatelské
++mapy VIN. Více hodnot a simulace jsou rozlišeny; nepřebírá se identita právě
++připojeného Bridge. Staré GPX/GeoJSON bez metadat, jiné dopravní prostředky,
++kombinované trasy a upravené jízdy nadále fungují. U složených jízd, které
++nemají vlastní zaznamenanou identitu, se údaj nedoplňuje odhadem.
++Index SQLite se jednorázově přepočítá na interní verzi 3; tabulky, GPX,
++GeoJSON, editace a mapové výpočty se nemění.
++
++### Testy
++
++Hostové testy v adresáři tests:
++- node tests/dashboard.test.mjs — více zařízení, plná i krátká identita,
++  dynamické změny registru, přejmenování, hidden/disabled, prázdný registr,
++  nativní karty a nezměněné přesměrování knihy/analýzy.
++- python tests/test_archive_identity.py — běžný GPX, řídký VIN, simulace,
++  explicitní MAC, migrace existujícího indexu bez změny výsledků.
++- python tests/test_bridge_contact.py — simulace HA MQTT a obnovy kontaktu,
++  více Bridge, neplatné a retained zprávy.
++- Python compileall a Node syntax check.
++
++Skutečná instalace na HA, MQTT Discovery v uživatelské síti a vizuální
++ověření dashboardu zatím neproběhly (HA runtime zde není dostupný).
++První zkoušku proveď ve vedlejším dashboardu. Při případném návratu stačí
++vrátit původní složku integrace; index zůstává kompatibilní (stejná tabulka),
++přidané metadatové klíče stará karta ignoruje.
+ 
+ ## První instalace
+ 
+@@ -17,7 +101,7 @@
+ 1. V **Nastavení → Aktualizace** nainstaluj novou verzi WonderShift View z Marketplace a restartuj Home Assistant. Karta a logo jsou součástí integrace.
+ 2. Při přechodu z 0.1.10 nebo starší odeber z **Dashboardy → Zdroje** ruční záznamy pro `wondershift-view-card.js`. Pokud starší dashboard obsahuje samostatnou Map Card **Trasa jízdy**, můžeš ji odebrat a využít vestavěnou mapu v analýze.
+ 3. Obnov stránku dashboardu. Adresa automaticky načítané karty používá verzi integrace.
+-4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.40`.
++4. Při vydávání na GitHub nahraj obsah ZIPu do stávajících cest, potvrď změny a zveřejni Release s tagem odpovídajícím verzi v manifestu, například `v0.1.41`.
+ 
+ ## Archiv a mapa
+ 
+--- a/custom_components/wondershift_view/__init__.py
++++ b/custom_components/wondershift_view/__init__.py
+@@ -24,13 +24,14 @@
+     frontend = Path(__file__).parent / "frontend"
+     await hass.http.async_register_static_paths([
+         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
+-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js")
++        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js")
+     ] + [
+         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
+     ])
+     integration = await async_get_integration(hass, DOMAIN)
+     version = integration.manifest["version"]
+     add_extra_js_url(hass, f"/wondershift-view/wondershift-view-card.js?v={version}")
++    add_extra_js_url(hass, f"/wondershift-view/wondershift-dashboard.js?v={version}")
+     websocket_api.async_register_command(hass, async_routes)
+     websocket_api.async_register_command(hass, async_edit_ride)
+     return True
+--- a/custom_components/wondershift_view/archive.py
++++ b/custom_components/wondershift_view/archive.py
+@@ -13,6 +13,8 @@
+ import sqlite3
+ from statistics import median
+ from xml.etree import ElementTree
++
++from .ride_identity import RideIdentity
+ 
+ SUFFIX = "_full_ride"
+ 
+@@ -79,6 +81,7 @@
+ 
+ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
+     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
++    identity = RideIdentity()
+     segments, samples, elevation = [], [], []
+     elevation_km = 0.0
+     extrema = {}
+@@ -106,6 +109,8 @@
+                 data = json.load(source)
+         if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+             raise ValueError("Neplatná kolekce GeoJSON")
++        if not geometry_only:
++            identity.geojson(data)
+         profile, previous = [], None
+         for item in data["features"]:
+             geom = item.get("geometry") or {}
+@@ -135,6 +140,8 @@
+         root = ElementTree.parse(path).getroot()
+         if root.tag.split("}")[-1] != "gpx":
+             raise ValueError("Neplatný soubor GPX")
++        if not geometry_only:
++            identity.gpx(root)
+         segment_number = 1
+         for segment in root.findall(".//{*}trkseg"):
+             line, profile = [], []
+@@ -227,6 +234,7 @@
+                "distance_source": "ODO" if odo_km is not None else ("GPS" if segments else None),
+                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
+                "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None)}
++    summary.update(identity.summary())
+     if not detail:
+         return summary
+     if segments:
+@@ -296,7 +304,7 @@
+         errors = 0
+         with self.connect() as db, db:
+             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
+-            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 2
++            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 3
+             for key, path in files.items():
+                 stat = path.stat()
+                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
+@@ -310,7 +318,7 @@
+                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
+                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
+             if files and not errors and recalculate:
+-                db.execute("PRAGMA user_version = 2")
++                db.execute("PRAGMA user_version = 3")
+             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
+             if files:
+                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
+--- /dev/null
++++ b/custom_components/wondershift_view/bridge_contact.py
+@@ -0,0 +1,98 @@
++"""Poslední skutečně přijatý systémový MQTT vzorek Bridge.
++
++Nepoužívá retained zprávu, poslední změnu hodnoty ani data přeposlaná
++Control. Původní MQTT entity spravuje HA, zde vzniká jen chybějící čas.
++"""
++import re
++from homeassistant.components import mqtt
++from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass
++from homeassistant.const import EntityCategory
++from homeassistant.core import callback
++from homeassistant.helpers import entity_registry as er
++from homeassistant.helpers.device_registry import DeviceInfo
++from homeassistant.util import dt as dt_util
++
++PREFIX = "wondershift_view_bridge_contact_"
++SYSTEM_TOPIC = re.compile(r"wondershift/([0-9a-f]{12})/system")
++
++def bridge_identity(topic, payload, retained=False):
++    """Accept full MAC and known system format only; never infer old short MAC."""
++    match = SYSTEM_TOPIC.fullmatch(topic)
++    if retained or not match or not isinstance(payload, str):
++        return None
++    if not re.search(r"(?:^|;)FW=[^;]+", payload):
++        return None
++    if not re.search(r"(?:^|;)UPTIME_S=\d+(?:;|$)", payload):
++        return None
++    return match[1]
++
++class BridgeContact(RestoreSensor):
++    _attr_has_entity_name = True
++    _attr_device_class = SensorDeviceClass.TIMESTAMP
++    _attr_entity_category = EntityCategory.DIAGNOSTIC
++    _attr_should_poll = False
++    _attr_translation_key = "bridge_contact"
++    _attr_native_value = None
++
++    def __init__(self, mac):
++        self._ready = False
++        self._attr_unique_id = PREFIX + mac
++        # Shodná identita jako firmware MQTT discovery, nikoli nová kopie zařízení.
++        self._attr_device_info = DeviceInfo(
++            identifiers={("mqtt", "wondershift-" + mac)},
++            name="WonderShift Bridge " + mac,
++        )
++
++    async def async_added_to_hass(self):
++        await super().async_added_to_hass()
++        previous = await self.async_get_last_sensor_data()
++        # Zpráva mohla dorazit již během zakládání entity.
++        if self._attr_native_value is None and previous:
++            value = previous.native_value
++            if isinstance(value, str):
++                value = dt_util.parse_datetime(value)
++            if value is not None and getattr(value, "tzinfo", None):
++                self._attr_native_value = value
++        self._ready = True
++
++    async def async_will_remove_from_hass(self):
++        self._ready = False
++        await super().async_will_remove_from_hass()
++
++    @callback
++    def heard(self):
++        self._attr_native_value = dt_util.utcnow()
++        if self._ready and getattr(self, "hass", None) is not None:
++            self.async_write_ha_state()
++
++async def async_setup_contacts(hass, entry, async_add_entities):
++    """Obnoví známé kontakty a přidá senzory po přijetí nové plné identity."""
++    sensors = {}
++    registry = er.async_get(hass)
++    for existing in er.async_entries_for_config_entry(registry, entry.entry_id):
++        unique = existing.unique_id
++        if not unique.startswith(PREFIX):
++            continue
++        mac = unique.removeprefix(PREFIX)
++        if re.fullmatch(r"[a-f0-9]{12}", mac):
++            sensors[mac] = BridgeContact(mac)
++    if sensors:
++        async_add_entities(list(sensors.values()))
++    if not hass.config_entries.async_entries("mqtt"):
++        return
++
++    @callback
++    def received(message):
++        mac = bridge_identity(message.topic, message.payload, getattr(message, "retain", False))
++        if not mac:
++            return
++        if mac not in sensors:
++            sensor = sensors[mac] = BridgeContact(mac)
++            # Před přidáním uložíme vzorek, aby se neztratil první živý kontakt.
++            sensor.heard()
++            async_add_entities([sensor])
++        else:
++            sensors[mac].heard()
++
++    unsubscribe = await mqtt.async_subscribe(hass, "wondershift/+/system", received, qos=1)
++    entry.async_on_unload(unsubscribe)
+--- /dev/null
++++ b/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+@@ -0,0 +1,188 @@
++/** WonderShift 0.1.41: generujeme konfiguraci nativních HA karet, ne další senzory.
++ * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
++ * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
++ */
++const words = {
++  cs: {online:"Online",book:"Kniha jízd",analysis:"Analýza jízd",bridge:"Bridge",control:"Control",
++    tele:"Telemetrie",system:"Diagnostika",state:"Ovládání",position:"Poslední známá poloha",
++    saved:"Poslední uložené hodnoty",other:"Další údaje",devices:"Zařízení",empty:"Zatím nebylo nalezeno žádné zařízení tohoto typu.",
++    last:"Poslední kontakt",back:"Zpět",live:"Živá telemetrie",map:"Poloha"},
++  en: {online:"Online",book:"Ride log",analysis:"Ride analysis",bridge:"Bridge",control:"Control",
++    tele:"Telemetry",system:"Diagnostics",state:"Controls",position:"Last known location",
++    saved:"Last saved values",other:"Other data",devices:"Devices",empty:"No devices of this type discovered yet.",
++    last:"Last contact",back:"Back",live:"Live telemetry",map:"Location"},
++};
++const lang = hass => (hass.language || hass.locale?.language || "").toLowerCase().startsWith("cs") ? words.cs : words.en;
++const values = (x,key) => Array.isArray(x) ? x : Object.entries(x || {}).map(([id,e])=>({[key]:id,...e}));
++const lower = x => String(x || "").toLowerCase();
++const deviceName = d => d.name_by_user || d.name || d.model || d.id;
++const idParts = d => (d.identifiers || []).filter(x => Array.isArray(x) && x[0] === "mqtt").map(x => lower(x[1]));
++// Zachová veřejné mapové vrstvy ze vzorového dashboardu 0.1.40.
++// Soukromé API klíče uživatele do instalace nepatří; map_card je volitelný.
++const DEFAULT_MAP = {base_maps:[
++  {name:"Satelitní – svět (EOX)",type:"wmts",url:"https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",attribution:"EOxCloudless (https://cloudless.eox.at) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017) · CC BY 4.0",maxNativeZoom:14,use_to_export:false},
++  {name:"ČÚZK – Ortofoto ČR",type:"xyz",url:"https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",attribution:"© ČÚZK · https://geoportal.cuzk.gov.cz/",minNativeZoom:6,maxNativeZoom:20,use_to_export:false}
++]};
++const bridgeId = /^wondershift-([0-9a-f]{12}|[0-9a-f]{4})$/;
++const controlId = /^ww([0-9a-f]{12}|[0-9a-f]{4})[0-9a-f]{8}-[0-9a-f]{3}$/;
++const norm = x => lower(x).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"_");
++
++function classify(device, entries) {
++  const ids = idParts(device);
++  for (const id of ids) {
++    const m = bridgeId.exec(id) || /^bmw-wonderwheel-([0-9a-f]{4}|[0-9a-f]{12})$/.exec(id);
++    if (m) return {kind:"bridge",suffix:m[1]};
++    const c = controlId.exec(id);
++    if (c) return {kind:"control",suffix:c[1]};
++  }
++  // Starší registr / zkrácená frontendová data: původní jméno (ne uživatelské přejmenování).
++  const name = lower(device.name);
++  const match = /(?:wondershift|wonderdhift)[\s_-]+(bridge|control|android)[\s·_-]*([0-9a-f]{12}|[0-9a-f]{4})?/.exec(name);
++  if (match) return {kind:match[1]==="bridge"?"bridge":"control",suffix:match[2]||""};
++  // Nouzový fallback jen pro entity s MQTT platformou a odpovídajícím názvem.
++  for (const e of entries) {
++    if (e.platform && e.platform !== "mqtt") continue;
++    const m = /^(?:sensor|binary_sensor|device_tracker)\.(?:wondershift|wonderdhift)_(bridge|control|android)_([0-9a-f]{12}|[0-9a-f]{4})_/.exec(e.entity_id);
++    if (m) return {kind:m[1]==="bridge"?"bridge":"control",suffix:m[2]};
++  }
++  return null;
++}
++
++function category(e, device) {
++  if (e.entity_id.startsWith("device_tracker.")) return "position";
++  const name = norm(e.original_name || e.name || e.entity_id);
++  const uid = lower(e.unique_id);
++  const id = norm(e.entity_id);
++  // Samostatně označíme známé retained veličiny podle registru, ne jako vzorek živého CAN.
++  const saved = /(?:^|_)(?:odometer|odometr|odo_km|fuel_pct|tire_front_bar|tire_rear_bar|voltage_can|voltage_adc|napeti_can|napeti_adc)(?:_|$)/;
++  if (saved.test(uid+"_"+name+"_"+id) && !/_dbc_/.test(uid)) return "saved";
++  // Dynamický CAN signál je telemetrie i bez jednotky či device_class.
++  if (/_dbc_/.test(uid) || /_dbc_/.test(id) || /_moto(?:_|$)/.test(id) || /_moto(?:_|$)/.test(name) || /_moto_/.test(uid)) return "tele";
++  if (/_state(?:_|$)/.test(uid) || /_state(?:_|$)/.test(id) || /(?:^|_)(hid|shift|caps|cancel|rezim_tft|mode|zdroj_dat|can_valid|can_platny)(?:_|$)/.test(name)) return "state";
++  if (e.entity_category === "diagnostic" || /_esp(?:_|$)/.test(uid) || /_esp(?:_|$)/.test(id) ||
++      /(?:^|_)(vin|vin_source|uptime|doba_provozu|doba_behu|posledni_kontakt|last_contact|last_sample|cas_posledniho_vzorku|firmware|cpu[01]|heap|wifi|mqtt|ble|chip_temp|web_port|can_rx|can_bus|recording|probiha_zaznam|zaznam_jizdy|last_ride)(?:_|$)/.test(name+"_"+id)) return "system";
++  // Neznámé položky z Bridge / Control se nezahodí. Standardní senzory patří do telemetrie.
++  return e.entity_id.startsWith("sensor.") || e.entity_id.startsWith("binary_sensor.") ? "tele" : "other";
++}
++
++export function collectDevices(hass, config={}) {
++  const entries = values(hass.entities,"entity_id").filter(e=>e && e.entity_id && e.device_id && !e.disabled_by && !e.hidden_by);
++  const groups = new Map();
++  for (const e of entries) {
++    if (!groups.has(e.device_id)) groups.set(e.device_id,[]);
++    groups.get(e.device_id).push(e);
++  }
++  const devices = [];
++  for (const d of values(hass.devices,"id")) {
++    if (!d?.id || d.disabled_by) continue;
++    const es = groups.get(d.id) || [];
++    const identity = classify(d,es);
++    if (!identity || !es.length) continue;
++    // Volitelný filtr v YAML; výchozí všechny i po přidání nového HW.
++    if (Array.isArray(config.device_ids) && config.device_ids.length &&
++        !config.device_ids.includes(d.id) && !config.device_ids.includes(identity.suffix)) continue;
++    const item = {...identity,id:d.id,name:deviceName(d),groups:{tele:[],system:[],state:[],position:[],other:[],saved:[]}};
++    for (const e of es) item.groups[category(e,d)].push(e);
++    for (const list of Object.values(item.groups)) list.sort((a,b)=>a.entity_id.localeCompare(b.entity_id));
++    devices.push(item);
++  }
++  return devices.sort((a,b)=>a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
++}
++const heading = title => ({type:"heading",heading:title,heading_style:"title"});
++const entityIds = es => es.map(e=>e.entity_id);
++const entities = (title,es) => es.length ? [{type:"entities",title,show_header_toggle:false,entities:entityIds(es)}] : [];
++// Stará discovery metadata Control mohou zůstat v registru i po vypnutí
++// signálu. Živé karty skryjí neplatné hodnoty bez mazání entit či historie.
++const telemetry = (title,es) => es.length ? [{type:"entity-filter",entities:entityIds(es),
++  conditions:[{condition:"state",state_not:["unknown","unavailable","None","none","null","NA","UNKNOWN",""]}],
++  show_empty:false,card:{type:"entities",title,show_header_toggle:false}}] : [];
++const empty = text => ({type:"markdown",content:text});
++const section = cards => ({type:"grid",cards});
++const slug = d => d.kind+"-"+d.id.replace(/[^a-zA-Z0-9_-]/g,"_");
++const nav = (d,base) => ({type:"button",name:d.name,icon:d.kind==="bridge"?"mdi:chip":"mdi:cellphone",
++  tap_action:{action:"navigate",navigation_path:base+"/"+slug(d)}});
++const selectedMap = d => {
++  // Retained poslední fix má přednost, nevybíráme současně živý a poslední tracker téže motorky.
++  const list=d.groups.position;
++  const last=list.find(e=>/_last_gps$/.test(e.unique_id||"") || /posledni_znama_poloha|last_known/.test(norm(e.entity_id+"_"+(e.original_name||e.name||""))));
++  return last || list[0];
++};
++function mapCard(trackers) {
++  return trackers.length ? [{type:"map",entities:trackers.map(e=>({entity:e.entity_id})),hours_to_show:2,theme_mode:"auto"}] : [];
++}
++function detailCards(d,w) {
++  return [...mapCard(d.groups.position.length?[selectedMap(d)]:[]),...entities(w.system,d.groups.system),
++    ...entities(w.state,d.groups.state),...telemetry(w.tele,d.groups.tele),
++    ...entities(w.saved,d.groups.saved),...entities(w.position,d.groups.position),...entities(w.other,d.groups.other)];
++}
++function view(title,path,icon,sections,extra={}) {
++  return {type:"sections",title,path,icon,max_columns:3,sections,cards:[],...extra};
++}
++function primary(d) {
++  // Kompaktní přehled: hlavní hodnoty + identita. Úplný dynamický seznam je v podrobnostech.
++  const important=/(?:^|_)(?:speed|rychlost|rpm|otacky|lean|gear|ride_mode|fuel|odo|odometer|odometr|vin|vin_source|uptime|doba_provozu|last_sample|last_contact|posledni_kontakt|cas_posledniho_vzorku|recording|probiha_zaznam)(?:_|$)/;
++  return [...d.groups.system,...d.groups.tele].filter(e=>important.test(norm(e.original_name||e.name||e.entity_id)+"_"+norm(e.entity_id)));
++}
++
++export function generateDashboard(config,hass) {
++  const w=lang(hass), ds=collectDevices(hass,config);
++  const path=typeof location!=="undefined"?location.pathname.split("/").filter(Boolean)[0]:null;
++  const base="/"+String(config.dashboard_path || (path && path!=="config"?path:"wondershift-view")).replace(/^\/+|\/+$/g,"");
++  const controls=ds.filter(d=>d.kind==="control");
++  const bridges=ds.filter(d=>d.kind==="bridge");
++  const online=[];
++  const trackers=controls.map(selectedMap).filter(Boolean);
++  if(trackers.length) online.push(section([heading(w.position),...mapCard(trackers)]));
++  // Control má pro spárovanou plnou identitu přednost v přehledu. Žádné párování pouze podle krátkého suffixu.
++  for(const d of ds) {
++    const chosen=primary(d);
++    const paired=d.kind==="bridge" && d.suffix.length===12 ? controls.filter(c=>c.suffix===d.suffix) : [];
++    // Živý recording binary_sensor má availability i expire_after. Pokud
++    // všichni spárovaní Control ztratí kontakt, nativní conditional karta
++    // ukáže přímou CAN telemetrii z Bridge (bez zásahu do dat).
++    const heartbeats=paired.map(c=>c.groups.system.find(e=>e.entity_id.startsWith("binary_sensor.") &&
++      /(?:recording|probiha_zaznam)/.test(norm((e.unique_id||"")+"_"+e.entity_id+"_"+(e.name||"")))));
++    const system=entities(w.system,chosen.filter(e=>d.groups.system.includes(e)));
++    let live=telemetry(w.live,chosen.filter(e=>!d.groups.system.includes(e)));
++    if(live.length && heartbeats.length && heartbeats.every(Boolean)) {
++      live=[{type:"conditional",conditions:heartbeats.map(e=>({condition:"state",entity:e.entity_id,state:["unavailable","unknown"]})),card:live[0]}];
++    }
++    // Neznámá dostupnost Control: raději explicitně zobrazit oba zdroje.
++    online.push(section([heading(d.name),nav(d,base),...system,...live,...entities(w.saved,d.groups.saved)]));
++  }
++  if(!online.length) online.push(section([empty(w.empty)]));
++  const groupView=(list,title,path,icon)=>view(title,path,icon,list.length?list.map(d=>section([heading(d.name),nav(d,base),...detailCards(d,w)])):[section([empty(w.empty)])]);
++  const book={type:"custom:wondershift-view-card",mode:"book",grid_options:{columns:"full"},detail_path:base+"/analize",map_card:config.map_card||DEFAULT_MAP,vehicles:config.vehicles||{}};
++  const analysis={type:"custom:wondershift-view-card",mode:"detail",grid_options:{columns:"full"},book_path:base+"/prehled-jizd",map_card:config.map_card||DEFAULT_MAP,vehicles:config.vehicles||{}};
++  return {title:config.title||"WonderShift View",views:[
++    view(w.online,"online","mdi:speedometer",online),
++    view(w.book,"prehled-jizd","mdi:clipboard-list-outline",[section([book])],{max_columns:1}),
++    view(w.analysis,"analize","mdi:chart-box-outline",[section([analysis])],{max_columns:1}),
++    groupView(controls,w.control,"control","mdi:cellphone"),
++    groupView(bridges,w.bridge,"bridge","mdi:chip"),
++    ...ds.map(d=>view(d.name,slug(d),d.kind==="bridge"?"mdi:chip":"mdi:cellphone",
++      [section([heading(d.name),...detailCards(d,w)])],{subview:true,back_path:base+"/"+d.kind,max_columns:2}))
++  ]};
++}
++if(typeof customElements!=="undefined" && !customElements.get("ll-strategy-dashboard-wondershift-view")) {
++  class WonderShiftDashboardStrategy extends HTMLElement {
++    static registryDependencies=["devices","entities"];
++    static getCreateSuggestions(){return {title:"WonderShift View",icon:"mdi:motorbike"};}
++    static async generate(config,hass){
++      // Frontend HA má vlastní registry. Starší verze: pouze pokud chybí, jednou čteme přes WS.
++      let h=hass;
++      if(!hass.devices || !hass.entities) {
++        try {
++          const [devices,entities]=await Promise.all([hass.callWS({type:"config/device_registry/list"}),hass.callWS({type:"config/entity_registry/list"})]);
++          h={...hass,devices,entities};
++        } catch { /* Bez oprávnění nepoužíváme jiné zdroje, prázdný přehled je bezpečný. */ }
++      }
++      return generateDashboard(config,h);
++    }
++  }
++  customElements.define("ll-strategy-dashboard-wondershift-view",WonderShiftDashboardStrategy);
++  window.customStrategies=window.customStrategies||[];
++  window.customStrategies.push({type:"wondershift-view",strategyType:"dashboard",name:"WonderShift View",
++    description:"Dynamic Bridge and Control telemetry, ride log and analysis",
++    documentationURL:"https://github.com/majnerp1/wondershift-view"});
++}
+--- a/custom_components/wondershift_view/frontend/wondershift-view-card.js
++++ b/custom_components/wondershift_view/frontend/wondershift-view-card.js
+@@ -1,5 +1,5 @@
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.40";
+-import { rideColor } from "./route-map.js?v=0.1.40";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.41";
++import { rideColor } from "./route-map.js?v=0.1.41";
+ 
+ /** Kniha jízd, mapy a grafy pro dashboard HA. */
+ class WonderShiftViewCard extends HTMLElement {
+@@ -151,7 +151,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.40", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.41", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, overview},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -236,6 +236,21 @@
+   navigate(path) {
+     history.pushState(null, "", path);
+     window.dispatchEvent(new CustomEvent("location-changed"));
++  }
++
++  /** Identita patří záznamu, nikdy aktuálně připojenému zařízení. */
++  rideIdentity(ride) {
++    const translate = (this._hass?.language || "").startsWith("cs");
++    const vins = Array.isArray(ride.vehicle_vins) ? ride.vehicle_vins : [];
++    const names = new Set(Array.isArray(ride.vehicle_names) ? ride.vehicle_names : []);
++    for (const vin of vins) {
++      const label = this.config.vehicles?.[vin];
++      if (typeof label === "string" && label.trim()) names.add(label.trim());
++    }
++    const parts = [...names, ...vins.map(v => "VIN " + v)];
++    if (ride.vin_sources?.includes("SIMULATOR")) parts.push(ride.vin_sources.includes("CAN") ? (translate ? "CAN + simulace" : "CAN + simulation") : "SIM");
++    for (const mac of ride.bridge_macs || []) parts.push("Bridge " + mac);
++    return parts.join(" · ");
+   }
+ 
+   display(value, unit) {
+@@ -456,7 +471,7 @@
+         else this.mapRideIds.delete(ride.id);
+         drawOverviewMap();
+       };
+-      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}`);
++      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
+       const dot = document.createElement("span");
+       dot.setAttribute("aria-hidden", "true");
+       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
+@@ -698,6 +713,8 @@
+     this.element(this.body, "strong", summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : this.state.state);
+     this.element(this.body, "div", `${this.display(summary.distance_km, "km")} (${summary.distance_source || "—"}) · ${this.duration(summary.duration_s)}`);
+     this.element(this.body, "div", `GPS ${this.display(summary.distance_gps_km, "km")} · Odometr ${this.display(summary.odo_start_km, "km")} → ${this.display(summary.odo_end_km, "km")}`);
++    const identity = this.rideIdentity(summary);
++    if (identity) this.element(this.body, "div", identity);
+     const attributes = this.state.attributes;
+     if (attributes.name) this.element(this.body, "strong", `${attributes.name} · Upravená`);
+     if (this._hass.user?.is_admin) {
+--- a/custom_components/wondershift_view/manifest.json
++++ b/custom_components/wondershift_view/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.40",
++  "version": "0.1.41",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+--- /dev/null
++++ b/custom_components/wondershift_view/ride_identity.py
+@@ -0,0 +1,62 @@
++"""Volitelná identita jízdy, nezávislá na formátu a výpočtu trasy.
++
++Control 0.3.26 zapisuje VIN/VIN_SOURCE jako řídké značky v esp.
++Nezaměňujeme VIN za MAC, nezískáváme identitu aktuálního Bridge a
++nevymýšlíme značku ani model. Více hodnot v jednom souboru zůstává více hodnot.
++"""
++import re
++
++WW = "{urn:bmw-wonderwheel:ride:1}"
++
++class RideIdentity:
++    def __init__(self):
++        self.vins = set()
++        self.sources = set()
++        self.macs = set()
++        self.names = set()
++
++    def observe(self, data):
++        if not isinstance(data, dict):
++            return
++        vin = data.get("VIN", data.get("vin"))
++        if isinstance(vin, str):
++            vin = vin.strip().upper()
++            if re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}|[A-HJ-NPR-Z0-9]{3}[0-9]{4}", vin):
++                self.vins.add(vin)
++        source = data.get("VIN_SOURCE", data.get("vin_source"))
++        if source in ("CAN", "SIMULATOR"):
++            self.sources.add(source)
++        mac = data.get("BRIDGE_MAC", data.get("bridge_mac"))
++        if isinstance(mac, str):
++            clean = mac.strip().replace(":", "").replace("-", "").lower()
++            if re.fullmatch(r"[0-9a-f]{12}", clean) and clean not in ("000000000000","ffffffffffff"):
++                self.macs.add(clean)
++        name = data.get("vehicle_name")
++        if isinstance(name, str) and 0 < len(name.strip()) <= 120:
++            self.names.add(name.strip())
++
++    def geojson(self, data):
++        # Pouze explicitní metadata exportu; žádné odvozování ze jména souboru.
++        self.observe(data.get("properties"))
++        for item in data.get("features", []):
++            props = item.get("properties") or {}
++            self.observe(props)
++            self.observe(props.get("esp"))
++
++    def gpx(self, root):
++        for sample in root.iter(WW + "s"):
++            # Skupina esp pochází ze SYSTEM charakteristiky Bridge.
++            fields = {}
++            for v in sample.findall(WW + "v"):
++                if v.get("g") == "esp":
++                    key = v.get("id")
++                    if key in ("VIN", "VIN_SOURCE", "BRIDGE_MAC", "vehicle_name"):
++                        fields[key] = v.text
++            self.observe(fields)
++
++    def summary(self):
++        # Prázdné klíče se nepřidávají: ostatní GPX/GeoJSON zůstanou jako dosud.
++        return {key: sorted(items) for key, items in (
++            ("vehicle_vins",self.vins),("vin_sources",self.sources),
++            ("bridge_macs",self.macs),("vehicle_names",self.names),
++        ) if items}
+--- a/custom_components/wondershift_view/sensor.py
++++ b/custom_components/wondershift_view/sensor.py
+@@ -1,5 +1,6 @@
+ """Stálé entity pro seznam jízd a mapová data právě vybrané jízdy."""
+ from homeassistant.components.sensor import SensorEntity
++from .bridge_contact import async_setup_contacts
+ 
+ 
+ async def async_setup_entry(hass, entry, async_add_entities):
+@@ -7,6 +8,7 @@
+     runtime.catalog = CatalogSensor()
+     runtime.selected = SelectedSensor()
+     async_add_entities([runtime.catalog, runtime.selected])
++    await async_setup_contacts(hass, entry, async_add_entities)
+ 
+ 
+ class CatalogSensor(SensorEntity):
+--- a/custom_components/wondershift_view/translations/cs.json
++++ b/custom_components/wondershift_view/translations/cs.json
+@@ -1 +1,25 @@
+-{"config":{"step":{"user":{"title":"WonderShift View","data":{"archive_path":"Cesta k archivu jízd v Home Assistantu"}}},"error":{"invalid_path":"Zadej dostupnou absolutní cestu ke složce."},"abort":{"single_instance_allowed":"Archiv je již nastaven."}}}
++{
++  "config": {
++    "step": {
++      "user": {
++        "title": "WonderShift View",
++        "data": {
++          "archive_path": "Cesta k archivu jízd v Home Assistantu"
++        }
++      }
++    },
++    "error": {
++      "invalid_path": "Zadej dostupnou absolutní cestu ke složce."
++    },
++    "abort": {
++      "single_instance_allowed": "Archiv je již nastaven."
++    }
++  },
++  "entity": {
++    "sensor": {
++      "bridge_contact": {
++        "name": "Poslední kontakt"
++      }
++    }
++  }
++}
+--- a/custom_components/wondershift_view/translations/en.json
++++ b/custom_components/wondershift_view/translations/en.json
+@@ -1 +1,25 @@
+-{"config":{"step":{"user":{"title":"WonderShift View","data":{"archive_path":"Ride archive path in Home Assistant"}}},"error":{"invalid_path":"Enter an accessible absolute directory path."},"abort":{"single_instance_allowed":"The archive is already configured."}}}
++{
++  "config": {
++    "step": {
++      "user": {
++        "title": "WonderShift View",
++        "data": {
++          "archive_path": "Ride archive path in Home Assistant"
++        }
++      }
++    },
++    "error": {
++      "invalid_path": "Enter an accessible absolute directory path."
++    },
++    "abort": {
++      "single_instance_allowed": "The archive is already configured."
++    }
++  },
++  "entity": {
++    "sensor": {
++      "bridge_contact": {
++        "name": "Last contact"
++      }
++    }
++  }
++}
+--- /dev/null
++++ b/dashboard-auto.yaml
+@@ -0,0 +1,10 @@
++# Home Assistant: nový dashboard → editor nezpracované konfigurace.
++# Na HA 2026.5+ lze take zvolit WonderShift View v nabídce komunitních dashboardů.
++strategy:
++  type: custom:wondershift-view
++  # Volitelně vlastní mapové podklady z existujícího dashboardu:
++  # map_card:
++  #   base_maps: [...]
++  # Volitelné názvy motorek podle VIN (bez pevného VIN v balíčku):
++  # vehicles:
++  #   ABC1234: Moje motorka
+--- /dev/null
++++ b/tests/dashboard.test.mjs
+@@ -0,0 +1,69 @@
++import assert from "node:assert/strict";
++import { collectDevices, generateDashboard } from "../custom_components/wondershift_view/frontend/wondershift-dashboard.js";
++const a="112233445566",b="aabbccddeeff";
++const ha={language:"cs",devices:{},entities:{}};
++function device(id,name,identifiers,name_by_user) {
++  ha.devices[id]={id,name,identifiers:identifiers.map(x=>["mqtt",x]),name_by_user};
++}
++function entity(device_id,suffix,extra={}) {
++  const entity_id="sensor."+suffix;
++  ha.entities[entity_id]={entity_id,device_id,platform:"mqtt",...extra};
++  return entity_id;
++}
++device("br1","WonderShift Bridge "+a,["wondershift-"+a],"Garáž");
++device("ct1","WonderShift Control · "+a,["ww"+a+"abcdef01-234"],"Telefon");
++device("other","Not a WonderShift device",["other"]);
++const rpm=entity("br1","wondershift_bridge_"+a+"_otacky_motoru");
++const contact=entity("br1","wondershift_bridge_"+a+"_posledni_kontakt",{platform:"wondershift_view",entity_category:"diagnostic"});
++const dyn=entity("br1","wondershift_bridge_"+a+"_side_stand",{unique_id:"wondershift-"+a+"_dbc_SideStandDown"});
++const crpm=entity("ct1","wondershift_control_"+a+"_otacky_motoru_moto");
++entity("ct1","wondershift_control_"+a+"_vin_esp");
++const heartbeat="binary_sensor.wondershift_control_"+a+"_probiha_zaznam";
++ha.entities[heartbeat]={entity_id:heartbeat,device_id:"ct1",unique_id:"ww"+a+"abcdef01-234_recording",platform:"mqtt"};
++const hidden=entity("br1","wondershift_bridge_"+a+"_hidden",{hidden_by:"user"});
++const disabled=entity("br1","wondershift_bridge_"+a+"_disabled",{disabled_by:"user"});
++entity("other","unrelated");
++const p="device_tracker.wondershift_control_"+a+"_posledni_znama_poloha_motorky";
++ha.entities[p]={entity_id:p,device_id:"ct1",unique_id:"ww"+a+"abcdef01-234_last_gps",platform:"mqtt"};
++let devices=collectDevices(ha);
++assert.equal(devices.length,2);
++assert.equal(devices[0].name,"Garáž");
++assert(devices[0].groups.tele.some(x=>x.entity_id===dyn));
++assert(devices[0].groups.system.some(x=>x.entity_id===contact));
++let out=generateDashboard({},ha);
++assert.deepEqual(out.views.slice(0,5).map(x=>x.path),["online","prehled-jizd","analize","control","bridge"]);
++assert.equal(out.views[1].sections[0].cards[0].mode,"book");
++assert.equal(out.views[2].sections[0].cards[0].mode,"detail");
++let payload=JSON.stringify(out);
++assert(!payload.includes(hidden) && !payload.includes(disabled) && !payload.includes("unrelated"));
++assert(payload.includes(dyn) && payload.includes(contact));
++assert(JSON.stringify(out.views[0]).includes(crpm));
++const conditional=out.views[0].sections.flatMap(x=>x.cards).find(x=>x.type==="conditional");
++assert(conditional.conditions.some(x=>x.entity===heartbeat));
++assert(JSON.stringify(conditional.card).includes(rpm)); // Bridge záloha pouze bez živého Control
++assert(JSON.stringify(out.views[4]).includes(rpm)); // Bridge má kompletní vlastní pohled
++assert(JSON.stringify(out.views[0]).includes(p));
++assert(payload.includes("entity-filter") && payload.includes("unavailable"));
++// Přidání a odebrání za běhu HASS znamená nový výpočet registru.
++device("br2","WonderShift Bridge "+b,["wondershift-"+b]);
++const newField=entity("br2","wondershift_bridge_"+b+"_unknown_candidate",{unique_id:"wondershift-"+b+"_dbc_NewCandidate"});
++out=generateDashboard({},ha);
++assert(JSON.stringify(out).includes(newField));
++delete ha.entities[dyn];
++assert(!JSON.stringify(generateDashboard({},ha)).includes(dyn));
++// Přejmenování entity nezpůsobí ztrátu identity, pokud je přiřazená ke správnému device.
++delete ha.entities[crpm];
++entity("ct1","renamed_sensor",{unique_id:"ww"+a+"abcdef01-234_rpm"});
++assert(JSON.stringify(generateDashboard({},ha)).includes("sensor.renamed_sensor"));
++// Kompaktní frontendový registr bez interních identifikátorů: jméno zařízení i fallback.
++ha.devices.br2={name:"WonderShift Bridge "+b};
++ha.entities[newField]={device_id:"br2"};
++assert(collectDevices(ha).some(x=>x.id==="br2"));
++assert.equal(collectDevices(ha,{device_ids:["br2"]}).length,1);
++assert.equal(generateDashboard({}, {...ha,language:"en"}).views[1].title,"Ride log");
++assert.equal(generateDashboard({}, {devices:{},entities:{}}).views.length,5);
++const v=generateDashboard({vehicles:{ABC1234:"Test"},map_card:{card_size:8},dashboard_path:"custom-view"},ha);
++assert.equal(v.views[1].sections[0].cards[0].detail_path,"/custom-view/analize");
++assert.equal(v.views[1].sections[0].cards[0].vehicles.ABC1234,"Test");
++assert.equal(v.views[2].sections[0].cards[0].map_card.card_size,8);
++console.log("PASS dashboard: registr, plná MAC, source grouping, přidání/odebrání, přejmenování, hidden/disabled, mapa, jazyk, prázdný registr.");
+--- /dev/null
++++ b/tests/test_archive_identity.py
+@@ -0,0 +1,69 @@
++"""Regrese univerzálního archivu bez Home Assistantu (pouze stdlib)."""
++from datetime import timezone
++import importlib.util
++import json
++from pathlib import Path
++import tempfile
++import types
++import sys
++import unittest
++
++ROOT=Path(__file__).resolve().parents[1]/"custom_components"/"wondershift_view"
++pkg=types.ModuleType("view_test")
++pkg.__path__=[str(ROOT)]
++sys.modules["view_test"]=pkg
++from view_test.archive import Archive, read_ride
++
++GPX='''<gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:ww="urn:bmw-wonderwheel:ride:1">
++<trk><extensions><ww:telemetry>{metadata}</ww:telemetry></extensions><trkseg>
++<trkpt lat="50" lon="14"><ele>200</ele><time>2026-01-01T10:00:00Z</time></trkpt>
++<trkpt lat="50.001" lon="14.002"><ele>220</ele><time>2026-01-01T10:00:30Z</time></trkpt>
++</trkseg></trk></gpx>'''
++META='<ww:s t="2026-01-01T10:00:00Z"><ww:v g="esp" id="VIN">ABC1234</ww:v><ww:v g="esp" id="VIN_SOURCE">CAN</ww:v><ww:v g="esp" id="BRIDGE_MAC">12:34:56:78:90:ab</ww:v></ww:s>'
++
++class TestRide(unittest.TestCase):
++    def test_gpx_metadata_preserves_computation(self):
++        with tempfile.TemporaryDirectory() as work:
++            a=Path(work)/"a.gpx"; b=Path(work)/"b.gpx"
++            a.write_text(GPX.format(metadata="")); b.write_text(GPX.format(metadata=META))
++            old=read_ride(a,timezone.utc,detail=True)
++            new=read_ride(b,timezone.utc,detail=True)
++            self.assertEqual(new["summary"].pop("vehicle_vins"),["ABC1234"])
++            self.assertEqual(new["summary"].pop("bridge_macs"),["1234567890ab"])
++            self.assertEqual(new["summary"].pop("vin_sources"),["CAN"])
++            self.assertEqual(new,old)
++            self.assertEqual(read_ride(a,timezone.utc,geometry_only=True),read_ride(b,timezone.utc,geometry_only=True))
++
++    def test_geojson_sparse_and_mixed(self):
++        with tempfile.TemporaryDirectory() as work:
++            path=Path(work)/"r.geojson"
++            props=[{"VIN":"ABC1234","VIN_SOURCE":"CAN"}, {}, {"VIN":"XYZ9999","VIN_SOURCE":"SIMULATOR"},
++                   {"VIN":"UNKNOWN","BRIDGE_MAC":"dd14"}]
++            data={"type":"FeatureCollection","features":[
++                {"type":"Feature","geometry":{"type":"Point","coordinates":[14+i/1000,50]},
++                 "properties":{"kind":"sample","time":f"2026-01-01T10:00:0{i}Z","esp":p}}
++                for i,p in enumerate(props)]}
++            path.write_text(json.dumps(data))
++            result=read_ride(path,timezone.utc)
++            self.assertEqual(result["vehicle_vins"],["ABC1234","XYZ9999"])
++            self.assertEqual(result["vin_sources"],["CAN","SIMULATOR"])
++            self.assertNotIn("bridge_macs",result)
++
++    def test_index_migration(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)/"rides";root.mkdir()
++            (root/"ride.gpx").write_text(GPX.format(metadata=META))
++            archive=Archive(root,Path(work)/"rides.db",timezone.utc)
++            with archive.connect() as db,db:
++                path=root/"ride.gpx"; st=path.stat()
++                db.execute("INSERT INTO rides VALUES (?,?,?,?,?)",("ride",path.name,st.st_size,st.st_mtime_ns,json.dumps({"start_at":None})))
++                db.execute("PRAGMA user_version=2")
++            rides,errs=archive.scan()
++            self.assertEqual(errs,0)
++            self.assertEqual(rides[0]["vehicle_vins"],["ABC1234"])
++            self.assertEqual(archive.detail("ride")["summary"]["bridge_macs"],["1234567890ab"])
++            with archive.connect() as db:
++                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
++
++if __name__=="__main__":
++    unittest.main()
+--- /dev/null
++++ b/tests/test_bridge_contact.py
+@@ -0,0 +1,65 @@
++"""Hostový test parseru a životního cyklu kontaktu s minimálními HA stuby."""
++import asyncio
++from datetime import datetime, timezone
++from pathlib import Path
++from types import ModuleType, SimpleNamespace
++import importlib.util
++import sys
++import unittest
++
++def module(name, **attrs):
++    m=ModuleType(name)
++    m.__dict__.update(attrs)
++    sys.modules[name]=m
++    return m
++class Restore:
++    hass=None
++    async def async_added_to_hass(self): pass
++    async def async_get_last_sensor_data(self): return SimpleNamespace(native_value="2026-01-01T10:00:00+00:00")
++    def async_write_ha_state(self): self.writes=getattr(self,"writes",0)+1
++class Registry:
++    known=[]
++    def async_get(self,hass): return self
++    def async_entries_for_config_entry(self,reg,id): return self.known
++reg=Registry()
++callbacks=[]
++async def subscribe(hass,topic,callback,qos):
++    callbacks.append((topic,callback,qos))
++    return lambda: callbacks.clear()
++module("homeassistant")
++module("homeassistant.components",mqtt=SimpleNamespace(async_subscribe=subscribe))
++module("homeassistant.components.sensor",RestoreSensor=Restore,SensorDeviceClass=SimpleNamespace(TIMESTAMP="timestamp"))
++module("homeassistant.const",EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic"))
++module("homeassistant.core",callback=lambda f:f)
++module("homeassistant.helpers",entity_registry=reg)
++module("homeassistant.helpers.device_registry",DeviceInfo=lambda **kw:kw)
++module("homeassistant.util",dt=SimpleNamespace(utcnow=lambda:datetime.now(timezone.utc),parse_datetime=datetime.fromisoformat))
++source=Path(__file__).resolve().parents[1]/"custom_components"/"wondershift_view"/"bridge_contact.py"
++spec=importlib.util.spec_from_file_location("bridge_contact",source)
++m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
++
++class TestContact(unittest.TestCase):
++    def test_parser(self):
++        for topic in ["wondershift/dd14/system","wondershift/112233445566/android/system",
++                      "wondershift/112233445566/bike"]:
++            self.assertIsNone(m.bridge_identity(topic,"FW=1.0.0;UPTIME_S=2"))
++        self.assertIsNone(m.bridge_identity("wondershift/112233445566/system","FW=1.0.0;UPTIME_S=2",True))
++        self.assertIsNone(m.bridge_identity("wondershift/112233445566/system","FW=1.0.0;UPTIME_S=NA"))
++        self.assertEqual(m.bridge_identity("wondershift/112233445566/system","FW=1.0.0;UPTIME_S=2"),"112233445566")
++    def test_lifecycle(self):
++        async def run():
++            reg.known=[SimpleNamespace(unique_id=m.PREFIX+"112233445566")]
++            sensors=[]
++            hass=SimpleNamespace(config_entries=SimpleNamespace(async_entries=lambda _:["mqtt"]))
++            entry=SimpleNamespace(entry_id="archive",async_on_unload=lambda f:None)
++            await m.async_setup_contacts(hass,entry,sensors.extend)
++            self.assertEqual(len(sensors),1)
++            await sensors[0].async_added_to_hass()
++            self.assertEqual(sensors[0]._attr_native_value.year,2026)
++            for mac,retained in [("aabbccddeeff",True),("112233445566",False),("aabbccddeeff",False),("aabbccddeeff",False)]:
++                callbacks[0][1](SimpleNamespace(topic=f"wondershift/{mac}/system",payload="FW=1.0.0;UPTIME_S=15",retain=retained))
++            self.assertEqual(len(sensors),2)
++            self.assertEqual(sensors[1]._attr_device_info["identifiers"],{("mqtt","wondershift-aabbccddeeff")})
++            self.assertIsNotNone(sensors[1]._attr_native_value)
++        asyncio.run(run())
++if __name__=="__main__": unittest.main()
