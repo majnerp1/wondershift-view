@@ -351,6 +351,21 @@ class WonderShiftViewCard extends HTMLElement {
         this.render();
       };
     }
+    // VIN je vlastnost jízdy, ne adresář. Stejný filtr platí pro součty, graf i mapu.
+    const vinKey = "wondershift-view-vin";
+    const vins = [...new Set(archive.flatMap(ride => ride.vehicle_vins || []))].sort();
+    const vin = this.element(filters, "select");
+    vin.setAttribute("aria-label", "Motocykl podle VIN");
+    this.element(vin, "option", "Všechny motocykly").value = "";
+    this.element(vin, "option", "Bez VIN").value = "missing";
+    for (const id of vins) {
+      const label = this.config.vehicles?.[id];
+      this.element(vin, "option", (label ? label + " · " : "") + id).value = id;
+    }
+    const savedVin = localStorage.getItem(vinKey) || "";
+    vin.value = [...vin.options].some(option => option.value === savedVin) ? savedVin : "";
+    const selectedVin = vin.value;
+    vin.onchange = () => {localStorage.setItem(vinKey, vin.value); this.render();};
     const criteria = this.rideCriteria ||= {};
     const fields = [
       ["date", "Datum", "date", ride => ride.start_at && this.dateKey(new Date(ride.start_at))],
@@ -359,6 +374,7 @@ class WonderShiftViewCard extends HTMLElement {
       ["speed", "Max. rychlost (km/h)", "number", ride => ride.max_speed_can_kmh ?? ride.max_speed_gps_kmh],
     ];
     const rides = archive.filter(ride =>
+      (!selectedVin || (selectedVin === "missing" ? !(ride.vehicle_vins || []).length : (ride.vehicle_vins || []).includes(selectedVin))) &&
       (!selectedCategory ||
         (ride.categories || [""]).some(name => `folder:${name}` === selectedCategory)) &&
       this.matches(ride) && fields.every(([key, , type, read]) => {

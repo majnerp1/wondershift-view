@@ -14,25 +14,48 @@ RIDE = re.compile(r"\d{8}-\d{6}_[a-zA-Z0-9]+")
 PART = re.compile(r"(?P<ride>\d{8}-\d{6}_[a-zA-Z0-9]+)\.live(?:\.(?P<offset>\d{16}))?\.csv(?:\.gz)?$")
 
 
+def split_ride(root, key):
+    """ID je buď jízda, nebo kategorie/jízda; nikdy volná cesta od klienta."""
+    parts = key.split("/")
+    if len(parts) == 1 and RIDE.fullmatch(parts[0]):
+        return root, parts[0]
+    if len(parts) == 2 and RIDE.fullmatch(parts[1]):
+        name, ride = parts
+        if name and not name.startswith(".") and "\\" not in name and not re.fullmatch(r"\d{4}", name):
+            folder = root / name
+            if folder.is_dir() and not folder.is_symlink():
+                return folder, ride
+    raise ValueError("Neplatné ID jízdy nebo kategorie.")
+
+
 def groups(root):
-    """Čte pouze kořen archivu, kam Control ukládá Live, nikoli libovolné cesty z klienta."""
+    """Live je v kořeni nebo jedné kategorii; stejně jako cesty Control."""
     result = {}
-    for p in root.iterdir():
-        match = PART.fullmatch(p.name)
-        if match and not p.is_symlink() and p.is_file():
-            result.setdefault(match["ride"], []).append((int(match["offset"] or 0), p))
+    folders = [root] + [p for p in root.iterdir()
+                        if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")
+                        and not re.fullmatch(r"\d{4}", p.name) and "\\" not in p.name]
+    for folder in folders:
+        for p in folder.iterdir():
+            match = PART.fullmatch(p.name)
+            if match and not p.is_symlink() and p.is_file():
+                key = (folder.relative_to(root) / match["ride"]).as_posix()
+                result.setdefault(key, []).append((int(match["offset"] or 0), p))
     return result
 
 
-def final_paths(root, ride):
-    return [folder / (ride + suffix) for folder in (root, root / ride[:4])
+def final_paths(root, key):
+    folder, ride = split_ride(root, key)
+    return [parent / (ride + suffix) for parent in (folder, folder / ride[:4]) if not parent.is_symlink()
             for suffix in ("_full_ride.gpx","_full_ride.gpx.gz","_full_ride.geojson","_full_ride.geojson.gz",".csv",".csv.gz")]
 
 
-def recovered_path(root, ride):
-    if not RIDE.fullmatch(ride):
-        raise ValueError("Neplatné ID jízdy.")
-    folder = root / ride[:4]
+def has_full(root, key):
+    return any(p.is_file() and not p.is_symlink() for p in final_paths(root, key))
+
+
+def recovered_path(root, key):
+    category, ride = split_ride(root, key)
+    folder = category / ride[:4]
     if folder.is_symlink():
         raise ValueError("Neplatná složka archivu.")
     return folder / (ride + "_recovered_ride.geojson.gz")
@@ -46,7 +69,7 @@ def fingerprint(p):
 def pending(root):
     result=[]
     for ride, parts in sorted(groups(root).items(), reverse=True):
-        if any(p.is_file() for p in final_paths(root, ride)):
+        if has_full(root, ride):
             continue
         result.append(dict(id=ride, parts=len(parts), bytes=sum(p.stat().st_size for _,p in parts),
                            recovered=recovered_path(root,ride).is_file(),
@@ -93,7 +116,7 @@ def sample(row):
 def recover(root, ride, validate):
     """Ověří byte offset, GZIP CRC a snapshot souborů; chybějící segment = žádný výstup."""
     dest=recovered_path(root,ride)
-    if dest.exists() or any(p.is_file() for p in final_paths(root,ride)):
+    if dest.exists() or has_full(root,ride):
         raise ValueError("Jízda už má archiv nebo obnovenou kopii.")
     parts=sorted(groups(root).get(ride,[]))
     if not parts:raise ValueError("Žádné Live části.")
@@ -136,7 +159,7 @@ def recover(root, ride, validate):
         if [fingerprint(p) for _,p in sorted(groups(root).get(ride,[]))]!=marks:
             raise ValueError("Záloha se během obnovy změnila. Ukonči jízdu a zkus znovu.")
         validate(ready)
-        if dest.exists() or any(p.is_file() for p in final_paths(root,ride)):
+        if dest.exists() or has_full(root,ride):
             raise ValueError("Mezitím vznikl originální archiv.")
         os.replace(ready,dest)
         return dest
