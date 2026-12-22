@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 from functools import lru_cache
 import json
+import gzip
 import os
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
@@ -17,6 +18,21 @@ from xml.etree import ElementTree
 from .ride_identity import RideIdentity
 
 SUFFIX = "_full_ride"
+RECOVERED_SUFFIX = "_recovered_ride"
+
+def ride_format(path):
+    """Rozpozná formát i při transparentní GZIP kompresi."""
+    return Path(path.stem).suffix.lower() if path.suffix.lower() == ".gz" else path.suffix.lower()
+
+def ride_stem(path):
+    plain = Path(path.stem) if path.suffix.lower() == ".gz" else path
+    return plain.stem
+
+def ride_open(path, text=False):
+    mode = "rt" if text else "rb"
+    kw = {"encoding": "utf-8-sig"} if text else {}
+    return gzip.open(path, mode, **kw) if path.suffix.lower() == ".gz" else path.open(mode, **kw)
+
 
 
 def number(value):
@@ -103,9 +119,9 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         profile.append([round(elevation_km, 5), height])
         observe("elevation", height, coord)
         return profile
-    if path.suffix.lower() == ".geojson":
+    if ride_format(path) == ".geojson":
         if data is None:
-            with path.open(encoding="utf-8-sig") as source:
+            with ride_open(path,text=True) as source:
                 data = json.load(source)
         if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
             raise ValueError("Neplatná kolekce GeoJSON")
@@ -137,7 +153,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         if profile:
             elevation.append(profile)
     else:
-        root = ElementTree.parse(path).getroot()
+        with ride_open(path) as source:
+            root = ElementTree.parse(source).getroot()
         if root.tag.split("}")[-1] != "gpx":
             raise ValueError("Neplatný soubor GPX")
         if not geometry_only:
@@ -235,6 +252,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
                "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None)}
     summary.update(identity.summary())
+    if ride_stem(path).endswith(RECOVERED_SUFFIX):summary["recovered"]=True
     if not detail:
         return summary
     if segments:
@@ -249,7 +267,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         label, unit = labels[kind]
         markers.append(feature(key, coord, Název=f"{prefix.title()}. {label}",
                                Hodnota=f"{value:.0f} {unit}" if unit == "km/h" else f"{value:.1f} {unit}"))
-    if path.suffix.lower() == ".geojson" and not any(len(row) > 6 for row in route_points):
+    if ride_format(path) == ".geojson" and not any(len(row) > 6 for row in route_points):
         # Čísla vycházejí z geometrie, kterou používá editor. Vzorky mohou mít jiné pořadí.
         samples_at = defaultdict(deque)
         for row in route_points:
@@ -303,14 +321,18 @@ class Archive:
         files = {}
         for folder in folders:
             for path in sorted(folder.iterdir()):
-                ext = path.suffix.lower()
+                ext = ride_format(path)
                 if path.is_symlink() or not path.is_file() or ext not in (".geojson", ".gpx"):
                     continue
-                if path.stem.endswith(("gpx_online", "_online")):
+                if ride_stem(path).endswith(("gpx_online", "_online", ".live")):
                     continue
-                key = (path.parent.relative_to(self.root) / path.stem.removesuffix(SUFFIX)).as_posix()
-                if key not in files or ext == ".geojson":
-                    files[key] = path
+                key = (path.parent.relative_to(self.root) / ride_stem(path).removesuffix(SUFFIX).removesuffix(RECOVERED_SUFFIX)).as_posix()
+                # GeoJSON zachovává plnou telemetrii. Stejný formát: novější verze,
+                # při shodě komprimovaná. Nekomprimovaná a GZIP kopie nejsou dvě jízdy.
+                def rank(p):
+                    return (not ride_stem(p).endswith(RECOVERED_SUFFIX),ride_format(p)==".geojson",p.stat().st_mtime_ns,p.suffix.lower()==".gz")
+                if key not in files or rank(path)>rank(files[key]):
+                    files[key]=path
         errors = 0
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
@@ -322,7 +344,7 @@ class Archive:
                     continue
                 try:
                     summary = read_ride(path, self.zone)
-                except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
+                except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError, OSError, EOFError):
                     errors += 1
                     continue
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
@@ -501,7 +523,7 @@ class Archive:
                 path = self.ride_path(key)
                 stat = path.stat()
                 routes[key] = overview_tracks(path, stat.st_size, stat.st_mtime_ns, budget)
-            except (OSError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
+            except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
                 continue
         return routes
 

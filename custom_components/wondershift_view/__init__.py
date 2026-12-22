@@ -13,7 +13,8 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
 
-from .archive import Archive
+from .archive import Archive, read_ride
+from . import live_recovery
 
 DOMAIN = "wondershift_view"
 LOGGER = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ async def async_setup(hass, config):
     add_extra_js_url(hass, f"/wondershift-view/wondershift-dashboard.js?v={version}")
     websocket_api.async_register_command(hass, async_routes)
     websocket_api.async_register_command(hass, async_edit_ride)
+    websocket_api.async_register_command(hass, async_live_recovery)
     return True
 
 
@@ -96,6 +98,38 @@ async def async_edit_ride(hass, connection, msg):
                                   else "Úpravu nelze načíst nebo uložit na NAS.")
             return
     connection.send_result(msg["id"], result)
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "wondershift_view/live_recovery",
+    vol.Required("action"): vol.In(("list","recover","cleanup")),
+    vol.Optional("ride",default=""): str,
+})
+@websocket_api.async_response
+async def async_live_recovery(hass,connection,msg):
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"],"unauthorized","Obnova vyžaduje správce.")
+        return
+    entries=[entry for entry in hass.config_entries.async_entries(DOMAIN) if getattr(entry,"runtime_data",None) is not None]
+    if not entries:
+        connection.send_error(msg["id"],"not_loaded","Archiv není načtený.")
+        return
+    runtime=entries[0].runtime_data
+    archive=runtime.archive
+    def validate(path):return read_ride(path,archive.zone)
+    def operation():
+        if msg["action"]=="recover":live_recovery.recover(archive.root,msg["ride"],validate)
+        elif msg["action"]=="cleanup":live_recovery.cleanup(archive.root,msg["ride"],validate)
+        return live_recovery.pending(archive.root)
+    try:
+        async with runtime.lock:
+            result=await hass.async_add_executor_job(operation)
+            if msg["action"]=="recover":
+                rides,errors=await hass.async_add_executor_job(archive.scan)
+                runtime.catalog.update(rides,f"Přeskočené soubory: {errors}" if errors else None)
+        connection.send_result(msg["id"],result)
+    except (OSError,ValueError,TypeError,KeyError,EOFError) as exc:
+        connection.send_error(msg["id"],"recovery_failed",str(exc) if isinstance(exc,ValueError) else "Obnova selhala; zkontroluj NAS.")
+
 
 
 class ArchiveRuntime:

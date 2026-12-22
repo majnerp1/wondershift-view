@@ -308,6 +308,29 @@ class WonderShiftViewCard extends HTMLElement {
         status.textContent = "Archiv se nepodařilo obnovit.";
       } finally { refresh.disabled = false; }
     };
+    if (this._hass.user?.is_admin) {
+      const area=this.element(this.body,"div");
+      const button=this.element(area,"button","Neukončené jízdy / Live zálohy");
+      const details=this.element(area,"div");
+      const load=async(action="list",ride="")=>{
+        button.disabled=true;
+        try {
+          const rows=await this._hass.callWS({type:"wondershift_view/live_recovery",action,ride});
+          details.replaceChildren();
+          if(!rows.length)this.element(details,"span","Žádné neukončené jízdy.");
+          for(const row of rows){
+            const entry=this.element(details,"div",row.id+" · "+row.parts+" částí · "+(row.bytes/1048576).toFixed(2)+" MB");
+            const op=this.element(entry,"button",row.recovered?"Odstranit použité Live části":"Obnovit jízdu");
+            op.onclick=()=>{
+              const msg=row.recovered?"Odstranit ověřené Live části této obnovené jízdy?":"Obnovit pouze již zazálohované úseky? Potvrď, že jízda neprobíhá.";
+              if(window.confirm(msg))load(row.recovered?"cleanup":"recover",row.id);
+            };
+          }
+        } catch(e){details.textContent=e.message||"Live zálohu nelze načíst.";}
+        finally{button.disabled=false;}
+      };
+      button.onclick=()=>load();
+    }
     const archive = this.state?.attributes.rides || [];
     const categories = [...new Set(archive.flatMap(ride => ride.categories || [""]))];
     const categoryKey = "wondershift-view-category";
@@ -470,7 +493,7 @@ class WonderShiftViewCard extends HTMLElement {
         else this.mapRideIds.delete(ride.id);
         drawOverviewMap();
       };
-      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
+      const button = this.element(row, "button", `${ride.recovered ? "Rekonstruovaná · " : ""}${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
       const dot = document.createElement("span");
       dot.setAttribute("aria-hidden", "true");
       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;

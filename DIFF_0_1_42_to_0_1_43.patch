@@ -1,0 +1,179 @@
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,11 @@
+-# WonderShift View 0.1.42
++# WonderShift View 0.1.43
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
++
++## Nové v 0.1.43: GZIP archivy
++Na NAS čte původní GPX/GeoJSON i .gpx.gz/.geojson.gz; není potřeba ručně rozbalovat. Při shodném ID a složce se zobrazí jediná jízda (GeoJSON má přednost, pak novější soubor). SQLite ukládá pouze souhrny a identitu souboru. Detail se načítá na vyžádání. Průběžné .live.csv.gz ani .part se neindexují. Dashboard a MQTT beze změn. Aktualizuj View před zapnutím GZIP v Control 0.3.35.
+ 
+ ## Nové v 0.1.42: libovolný vlastní dashboard s dynamickými bloky
+ 
+--- a/custom_components/wondershift_view/archive.py
++++ b/custom_components/wondershift_view/archive.py
+@@ -4,6 +4,7 @@
+ from datetime import datetime
+ from functools import lru_cache
+ import json
++import gzip
+ import os
+ from tempfile import NamedTemporaryFile
+ from uuid import uuid4
+@@ -17,6 +18,20 @@
+ from .ride_identity import RideIdentity
+ 
+ SUFFIX = "_full_ride"
++
++def ride_format(path):
++    """Rozpozná formát i při transparentní GZIP kompresi."""
++    return Path(path.stem).suffix.lower() if path.suffix.lower() == ".gz" else path.suffix.lower()
++
++def ride_stem(path):
++    plain = Path(path.stem) if path.suffix.lower() == ".gz" else path
++    return plain.stem
++
++def ride_open(path, text=False):
++    mode = "rt" if text else "rb"
++    kw = {"encoding": "utf-8-sig"} if text else {}
++    return gzip.open(path, mode, **kw) if path.suffix.lower() == ".gz" else path.open(mode, **kw)
++
+ 
+ 
+ def number(value):
+@@ -103,9 +118,9 @@
+         profile.append([round(elevation_km, 5), height])
+         observe("elevation", height, coord)
+         return profile
+-    if path.suffix.lower() == ".geojson":
++    if ride_format(path) == ".geojson":
+         if data is None:
+-            with path.open(encoding="utf-8-sig") as source:
++            with ride_open(path,text=True) as source:
+                 data = json.load(source)
+         if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+             raise ValueError("Neplatná kolekce GeoJSON")
+@@ -137,7 +152,8 @@
+         if profile:
+             elevation.append(profile)
+     else:
+-        root = ElementTree.parse(path).getroot()
++        with ride_open(path) as source:
++            root = ElementTree.parse(source).getroot()
+         if root.tag.split("}")[-1] != "gpx":
+             raise ValueError("Neplatný soubor GPX")
+         if not geometry_only:
+@@ -249,7 +265,7 @@
+         label, unit = labels[kind]
+         markers.append(feature(key, coord, Název=f"{prefix.title()}. {label}",
+                                Hodnota=f"{value:.0f} {unit}" if unit == "km/h" else f"{value:.1f} {unit}"))
+-    if path.suffix.lower() == ".geojson" and not any(len(row) > 6 for row in route_points):
++    if ride_format(path) == ".geojson" and not any(len(row) > 6 for row in route_points):
+         # Čísla vycházejí z geometrie, kterou používá editor. Vzorky mohou mít jiné pořadí.
+         samples_at = defaultdict(deque)
+         for row in route_points:
+@@ -303,14 +319,18 @@
+         files = {}
+         for folder in folders:
+             for path in sorted(folder.iterdir()):
+-                ext = path.suffix.lower()
++                ext = ride_format(path)
+                 if path.is_symlink() or not path.is_file() or ext not in (".geojson", ".gpx"):
+                     continue
+-                if path.stem.endswith(("gpx_online", "_online")):
++                if ride_stem(path).endswith(("gpx_online", "_online", ".live")):
+                     continue
+-                key = (path.parent.relative_to(self.root) / path.stem.removesuffix(SUFFIX)).as_posix()
+-                if key not in files or ext == ".geojson":
+-                    files[key] = path
++                key = (path.parent.relative_to(self.root) / ride_stem(path).removesuffix(SUFFIX)).as_posix()
++                # GeoJSON zachovává plnou telemetrii. Stejný formát: novější verze,
++                # při shodě komprimovaná. Nekomprimovaná a GZIP kopie nejsou dvě jízdy.
++                def rank(p):
++                    return (ride_format(p)==".geojson",p.stat().st_mtime_ns,p.suffix.lower()==".gz")
++                if key not in files or rank(path)>rank(files[key]):
++                    files[key]=path
+         errors = 0
+         with self.connect() as db, db:
+             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
+@@ -322,7 +342,7 @@
+                     continue
+                 try:
+                     summary = read_ride(path, self.zone)
+-                except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
++                except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError, OSError, EOFError):
+                     errors += 1
+                     continue
+                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
+@@ -501,7 +521,7 @@
+                 path = self.ride_path(key)
+                 stat = path.stat()
+                 routes[key] = overview_tracks(path, stat.st_size, stat.st_mtime_ns, budget)
+-            except (OSError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
++            except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
+                 continue
+         return routes
+ 
+--- a/custom_components/wondershift_view/manifest.json
++++ b/custom_components/wondershift_view/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.42",
++  "version": "0.1.43",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+--- /dev/null
++++ b/tests/test_gzip_archive.py
+@@ -0,0 +1,46 @@
++"""GZIP nezmění obsah jízdy ani její identitu."""
++from test_archive_identity import GPX, META, Archive, read_ride
++from datetime import timezone
++import gzip
++import json
++from pathlib import Path
++import tempfile
++import unittest
++
++class GzipTests(unittest.TestCase):
++    def test_gpx_equivalent(self):
++        with tempfile.TemporaryDirectory() as work:
++            a = Path(work)/"ride.gpx"
++            a.write_text(GPX.format(metadata=META))
++            b = a.with_suffix(".gpx.gz")
++            b.write_bytes(gzip.compress(a.read_bytes()))
++            for options in ({}, {"detail":True}, {"geometry_only":True}):
++                self.assertEqual(read_ride(a,timezone.utc,**options),read_ride(b,timezone.utc,**options))
++            archive=Archive(Path(work),Path(work)/"rides.db",timezone.utc)
++            rides,errors=archive.scan()
++            self.assertEqual((len(rides),errors),(1,0))
++            self.assertEqual(archive.detail("ride")["summary"]["vehicle_vins"],["ABC1234"])
++            a.unlink()
++            self.assertEqual(len(archive.scan()[0]),1)
++            b.write_bytes(b"broken")
++            rides,errors=archive.scan()
++            self.assertEqual((len(rides),errors),(1,1))
++    def test_geojson_equivalent_and_preferred(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)
++            data={"type":"FeatureCollection","features":[
++                {"type":"Feature","geometry":{"type":"Point","coordinates":[14,50]},
++                 "properties":{"kind":"sample","time":"2026-01-01T10:00:00Z","esp":{"VIN":"ABC1234","VIN_SOURCE":"CAN"}}}]}
++            a=root/"ride_full_ride.geojson"
++            a.write_text(json.dumps(data))
++            b=root/"ride_full_ride.geojson.gz"
++            b.write_bytes(gzip.compress(a.read_bytes()))
++            (root/"ride_full_ride.gpx").write_text(GPX.format(metadata=META))
++            (root/"ride.live.csv.gz").write_bytes(b"ignored")
++            (root/"ride_full_ride.geojson.gz.part").write_bytes(b"ignored")
++            for options in ({}, {"detail":True}, {"geometry_only":True}):
++                self.assertEqual(read_ride(a,timezone.utc,**options),read_ride(b,timezone.utc,**options))
++            archive=Archive(root,root/"rides.db",timezone.utc)
++            rides,errors=archive.scan()
++            self.assertEqual((len(rides),errors),(1,0))
++            self.assertTrue(str(archive.ride_path("ride")).endswith(".geojson.gz"))

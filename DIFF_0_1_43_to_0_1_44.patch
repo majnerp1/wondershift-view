@@ -1,0 +1,396 @@
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# WonderShift View 0.1.43
++# WonderShift View 0.1.44
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
++
++## Nové v 0.1.44 — ruční rekonstrukce Live
++Jako správce v knize jízd otevři **Neukončené jízdy / Live zálohy**.
++Obnovuj pouze ukončenou/ztracenou jízdu. View ověří offsety, GZIP, CSV a nezměněné segmenty, výsledný _recovered_ride.geojson.gz zachová původní ID v roční složce. Zobrazí označení Rekonstruovaná. Zálohy zůstanou až do samostatného potvrzení úklidu; změněné segmenty se nemažou. Pokud později dorazí Full GPX/GeoJSON, dostane přednost před rekonstrukcí. Obnova nezahrnuje neodeslané vzorky. Live soubory a .part nejsou běžné jízdy.
+ 
+ ## Nové v 0.1.43: GZIP archivy
+ Na NAS čte původní GPX/GeoJSON i .gpx.gz/.geojson.gz; není potřeba ručně rozbalovat. Při shodném ID a složce se zobrazí jediná jízda (GeoJSON má přednost, pak novější soubor). SQLite ukládá pouze souhrny a identitu souboru. Detail se načítá na vyžádání. Průběžné .live.csv.gz ani .part se neindexují. Dashboard a MQTT beze změn. Aktualizuj View před zapnutím GZIP v Control 0.3.35.
+--- a/custom_components/wondershift_view/__init__.py
++++ b/custom_components/wondershift_view/__init__.py
+@@ -13,7 +13,8 @@
+ from homeassistant.exceptions import HomeAssistantError
+ import voluptuous as vol
+ 
+-from .archive import Archive
++from .archive import Archive, read_ride
++from . import live_recovery
+ 
+ DOMAIN = "wondershift_view"
+ LOGGER = logging.getLogger(__name__)
+@@ -34,6 +35,7 @@
+     add_extra_js_url(hass, f"/wondershift-view/wondershift-dashboard.js?v={version}")
+     websocket_api.async_register_command(hass, async_routes)
+     websocket_api.async_register_command(hass, async_edit_ride)
++    websocket_api.async_register_command(hass, async_live_recovery)
+     return True
+ 
+ 
+@@ -97,6 +99,38 @@
+             return
+     connection.send_result(msg["id"], result)
+ 
++@websocket_api.websocket_command({
++    vol.Required("type"): "wondershift_view/live_recovery",
++    vol.Required("action"): vol.In(("list","recover","cleanup")),
++    vol.Optional("ride",default=""): str,
++})
++@websocket_api.async_response
++async def async_live_recovery(hass,connection,msg):
++    if not connection.user.is_admin:
++        connection.send_error(msg["id"],"unauthorized","Obnova vyžaduje správce.")
++        return
++    entries=[entry for entry in hass.config_entries.async_entries(DOMAIN) if getattr(entry,"runtime_data",None) is not None]
++    if not entries:
++        connection.send_error(msg["id"],"not_loaded","Archiv není načtený.")
++        return
++    runtime=entries[0].runtime_data
++    archive=runtime.archive
++    def validate(path):return read_ride(path,archive.zone)
++    def operation():
++        if msg["action"]=="recover":live_recovery.recover(archive.root,msg["ride"],validate)
++        elif msg["action"]=="cleanup":live_recovery.cleanup(archive.root,msg["ride"],validate)
++        return live_recovery.pending(archive.root)
++    try:
++        async with runtime.lock:
++            result=await hass.async_add_executor_job(operation)
++            if msg["action"]=="recover":
++                rides,errors=await hass.async_add_executor_job(archive.scan)
++                runtime.catalog.update(rides,f"Přeskočené soubory: {errors}" if errors else None)
++        connection.send_result(msg["id"],result)
++    except (OSError,ValueError,TypeError,KeyError,EOFError) as exc:
++        connection.send_error(msg["id"],"recovery_failed",str(exc) if isinstance(exc,ValueError) else "Obnova selhala; zkontroluj NAS.")
++
++
+ 
+ class ArchiveRuntime:
+     def __init__(self, hass, archive):
+--- a/custom_components/wondershift_view/archive.py
++++ b/custom_components/wondershift_view/archive.py
+@@ -18,6 +18,7 @@
+ from .ride_identity import RideIdentity
+ 
+ SUFFIX = "_full_ride"
++RECOVERED_SUFFIX = "_recovered_ride"
+ 
+ def ride_format(path):
+     """Rozpozná formát i při transparentní GZIP kompresi."""
+@@ -251,6 +252,7 @@
+                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
+                "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None)}
+     summary.update(identity.summary())
++    if ride_stem(path).endswith(RECOVERED_SUFFIX):summary["recovered"]=True
+     if not detail:
+         return summary
+     if segments:
+@@ -324,11 +326,11 @@
+                     continue
+                 if ride_stem(path).endswith(("gpx_online", "_online", ".live")):
+                     continue
+-                key = (path.parent.relative_to(self.root) / ride_stem(path).removesuffix(SUFFIX)).as_posix()
++                key = (path.parent.relative_to(self.root) / ride_stem(path).removesuffix(SUFFIX).removesuffix(RECOVERED_SUFFIX)).as_posix()
+                 # GeoJSON zachovává plnou telemetrii. Stejný formát: novější verze,
+                 # při shodě komprimovaná. Nekomprimovaná a GZIP kopie nejsou dvě jízdy.
+                 def rank(p):
+-                    return (ride_format(p)==".geojson",p.stat().st_mtime_ns,p.suffix.lower()==".gz")
++                    return (not ride_stem(p).endswith(RECOVERED_SUFFIX),ride_format(p)==".geojson",p.stat().st_mtime_ns,p.suffix.lower()==".gz")
+                 if key not in files or rank(path)>rank(files[key]):
+                     files[key]=path
+         errors = 0
+--- a/custom_components/wondershift_view/frontend/wondershift-view-card.js
++++ b/custom_components/wondershift_view/frontend/wondershift-view-card.js
+@@ -308,6 +308,29 @@
+         status.textContent = "Archiv se nepodařilo obnovit.";
+       } finally { refresh.disabled = false; }
+     };
++    if (this._hass.user?.is_admin) {
++      const area=this.element(this.body,"div");
++      const button=this.element(area,"button","Neukončené jízdy / Live zálohy");
++      const details=this.element(area,"div");
++      const load=async(action="list",ride="")=>{
++        button.disabled=true;
++        try {
++          const rows=await this._hass.callWS({type:"wondershift_view/live_recovery",action,ride});
++          details.replaceChildren();
++          if(!rows.length)this.element(details,"span","Žádné neukončené jízdy.");
++          for(const row of rows){
++            const entry=this.element(details,"div",row.id+" · "+row.parts+" částí · "+(row.bytes/1048576).toFixed(2)+" MB");
++            const op=this.element(entry,"button",row.recovered?"Odstranit použité Live části":"Obnovit jízdu");
++            op.onclick=()=>{
++              const msg=row.recovered?"Odstranit ověřené Live části této obnovené jízdy?":"Obnovit pouze již zazálohované úseky? Potvrď, že jízda neprobíhá.";
++              if(window.confirm(msg))load(row.recovered?"cleanup":"recover",row.id);
++            };
++          }
++        } catch(e){details.textContent=e.message||"Live zálohu nelze načíst.";}
++        finally{button.disabled=false;}
++      };
++      button.onclick=()=>load();
++    }
+     const archive = this.state?.attributes.rides || [];
+     const categories = [...new Set(archive.flatMap(ride => ride.categories || [""]))];
+     const categoryKey = "wondershift-view-category";
+@@ -470,7 +493,7 @@
+         else this.mapRideIds.delete(ride.id);
+         drawOverviewMap();
+       };
+-      const button = this.element(row, "button", `${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
++      const button = this.element(row, "button", `${ride.recovered ? "Rekonstruovaná · " : ""}${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
+       const dot = document.createElement("span");
+       dot.setAttribute("aria-hidden", "true");
+       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
+--- /dev/null
++++ b/custom_components/wondershift_view/live_recovery.py
+@@ -0,0 +1,162 @@
++"""Ruční obnova pouze potvrzených, souvislých CSV segmentů. Žádné automatické mazání."""
++import csv
++import gzip
++import json
++import math
++import os
++import re
++from pathlib import Path
++from tempfile import NamedTemporaryFile
++from shutil import copyfileobj
++from datetime import datetime
++
++RIDE = re.compile(r"\d{8}-\d{6}_[a-zA-Z0-9]+")
++PART = re.compile(r"(?P<ride>\d{8}-\d{6}_[a-zA-Z0-9]+)\.live(?:\.(?P<offset>\d{16}))?\.csv(?:\.gz)?$")
++
++
++def groups(root):
++    """Čte pouze kořen archivu, kam Control ukládá Live, nikoli libovolné cesty z klienta."""
++    result = {}
++    for p in root.iterdir():
++        match = PART.fullmatch(p.name)
++        if match and not p.is_symlink() and p.is_file():
++            result.setdefault(match["ride"], []).append((int(match["offset"] or 0), p))
++    return result
++
++
++def final_paths(root, ride):
++    return [folder / (ride + suffix) for folder in (root, root / ride[:4])
++            for suffix in ("_full_ride.gpx","_full_ride.gpx.gz","_full_ride.geojson","_full_ride.geojson.gz",".csv",".csv.gz")]
++
++
++def recovered_path(root, ride):
++    if not RIDE.fullmatch(ride):
++        raise ValueError("Neplatné ID jízdy.")
++    folder = root / ride[:4]
++    if folder.is_symlink():
++        raise ValueError("Neplatná složka archivu.")
++    return folder / (ride + "_recovered_ride.geojson.gz")
++
++
++def fingerprint(p):
++    stat = p.stat()
++    return dict(name=p.name, size=stat.st_size, mtime=stat.st_mtime_ns)
++
++
++def pending(root):
++    result=[]
++    for ride, parts in sorted(groups(root).items(), reverse=True):
++        if any(p.is_file() for p in final_paths(root, ride)):
++            continue
++        result.append(dict(id=ride, parts=len(parts), bytes=sum(p.stat().st_size for _,p in parts),
++                           recovered=recovered_path(root,ride).is_file(),
++                           last_modified=max(p.stat().st_mtime for _,p in parts)))
++    return result
++
++
++def read_segment(p):
++    return gzip.open(p,"rb") if p.suffix==".gz" else p.open("rb")
++
++
++def finite(text):
++    try:
++        v=float(text)
++        return v if math.isfinite(v) else None
++    except (ValueError,TypeError):
++        return None
++
++
++def sample(row):
++    t=row.get("utc")
++    if not t or datetime.fromisoformat(t).tzinfo is None:
++        raise ValueError("Chybí čas vzorku v CSV.")
++    props={"kind":"sample","time":t}
++    for key,col in (("gps_time","gps_utc"),("dbc_revision","dbc_revision")):
++        if row.get(col): props[key]=row[col]
++    for group in ("moto","esp","state","dbc","gatt_meta"):
++        val=json.loads(row.get(group+"_json") or "{}")
++        if not isinstance(val,dict):raise ValueError("Neplatný JSON v CSV.")
++        props[group]=val
++    for col,key in (("speed_kmh","SPEED_KMH"),("rpm","RPM"),("odo_km","ODO_KM")):
++        v=finite(row.get(col))
++        if v is not None:props["moto"].setdefault(key,v)
++    props["gps"]={k:v for k in ("gps_speed_mps","accuracy_m") if (v:=finite(row.get(k))) is not None}
++    lat,lon=finite(row.get("latitude")),finite(row.get("longitude"))
++    geo=None
++    if lat is not None and lon is not None and abs(lat)<=90 and abs(lon)<=180:
++        coords=[lon,lat];h=finite(row.get("altitude_m"))
++        if h is not None:coords.append(h)
++        geo={"type":"Point","coordinates":coords}
++    return {"type":"Feature","geometry":geo,"properties":props}
++
++
++def recover(root, ride, validate):
++    """Ověří byte offset, GZIP CRC a snapshot souborů; chybějící segment = žádný výstup."""
++    dest=recovered_path(root,ride)
++    if dest.exists() or any(p.is_file() for p in final_paths(root,ride)):
++        raise ValueError("Jízda už má archiv nebo obnovenou kopii.")
++    parts=sorted(groups(root).get(ride,[]))
++    if not parts:raise ValueError("Žádné Live části.")
++    marks=[fingerprint(p) for _,p in parts]
++    dest.parent.mkdir(exist_ok=True)
++    ready=None
++    try:
++        with NamedTemporaryFile(mode="w+b") as csvfile:
++            expected=0
++            for offset,p in parts:
++                if offset!=expected:raise ValueError("Mezera nebo překryv Live částí; záloha ponechána.")
++                with read_segment(p) as src:copyfileobj(src,csvfile,1024*64)
++                expected=csvfile.tell()
++                if expected<=offset:raise ValueError("Prázdná Live část.")
++                csvfile.seek(-1,os.SEEK_END)
++                if csvfile.read(1)!=b"\n":raise ValueError("Neúplný poslední řádek.")
++            csvfile.flush()
++            csvfile.seek(0)
++            import io
++            with io.TextIOWrapper(csvfile,encoding="utf-8-sig",newline="") as inp:
++                rows=csv.DictReader(inp,strict=True)
++                if not rows.fieldnames or "utc" not in rows.fieldnames:raise ValueError("Chybí hlavička CSV.")
++                with NamedTemporaryFile(dir=dest.parent,suffix=".geojson.gz",prefix=".recovery-",delete=False) as tmp:
++                    ready=Path(tmp.name)
++                with gzip.open(ready,"wt",encoding="utf-8") as out:
++                    out.write('{"type":"FeatureCollection","recovered":true,"live_sources":'+json.dumps(marks)+',"features":[')
++                    count=0
++                    coords=[]
++                    for row in rows:
++                        if None in row or any(v is None for v in row.values()):raise ValueError("Neúplný řádek CSV.")
++                        item=sample(row)
++                        if count:out.write(",")
++                        out.write(json.dumps(item,ensure_ascii=False,allow_nan=False))
++                        if item["geometry"]:coords.append(item["geometry"]["coordinates"][:2])
++                        count+=1
++                    if not count:raise ValueError("Prázdná jízda.")
++                    if len(coords)>1:out.write(","+json.dumps({"type":"Feature","geometry":{"type":"LineString","coordinates":coords},"properties":{"kind":"track"}}))
++                    out.write("]}")
++        # Záloha se mohla během obnovy změnit. Znovu ověř všechny části, nic nemaž.
++        if [fingerprint(p) for _,p in sorted(groups(root).get(ride,[]))]!=marks:
++            raise ValueError("Záloha se během obnovy změnila. Ukonči jízdu a zkus znovu.")
++        validate(ready)
++        if dest.exists() or any(p.is_file() for p in final_paths(root,ride)):
++            raise ValueError("Mezitím vznikl originální archiv.")
++        os.replace(ready,dest)
++        return dest
++    finally:
++        if ready is not None:ready.unlink(missing_ok=True)
++
++
++def cleanup(root, ride, validate):
++    """Smaže pouze přesně ty části, ze kterých vznikl ověřený obnovený archiv."""
++    dest=recovered_path(root,ride)
++    if not dest.is_file() or dest.is_symlink():raise ValueError("Nejdřív obnov jízdu.")
++    validate(dest)
++    with gzip.open(dest,"rt",encoding="utf-8") as src:data=json.load(src)
++    marks=data.get("live_sources")
++    if not data.get("recovered") or not isinstance(marks,list):raise ValueError("Neplatný obnovený archiv.")
++    known={m["name"]:m for m in marks}
++    paths=[p for _,p in groups(root).get(ride,[])]
++    if any(known.get(p.name)!=fingerprint(p) for p in paths):
++        raise ValueError("Live se změnilo. Nic neodstraněno.")
++    for p in paths:
++        if fingerprint(p)!=known[p.name]:raise ValueError("Záloha se změnila.")
++        p.unlink()
++    return len(paths)
+--- a/custom_components/wondershift_view/manifest.json
++++ b/custom_components/wondershift_view/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.43",
++  "version": "0.1.44",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+--- /dev/null
++++ b/tests/test_live_recovery.py
+@@ -0,0 +1,69 @@
++from test_archive_identity import Archive,read_ride,timezone
++from view_test.live_recovery import recover,cleanup,pending
++from pathlib import Path
++import tempfile
++import gzip
++import json
++import unittest
++
++RIDE="20261222-080000_dc180d04db"
++HEADER=b"utc,latitude,longitude,speed_kmh,rpm,esp_json,dbc_json\n"
++A=b'2026-12-22T08:00:00Z,50,14,0,900,"{""VIN"":""ABC1234"",""VIN_SOURCE"":""CAN""}","{}"\n'
++B=b'2026-12-22T08:05:00Z,50.1,14.1,25,2000,"{}","{}"\n'
++def part(root,offset,data):
++    p=root/f"{RIDE}.live.{offset:016d}.csv.gz"
++    p.write_bytes(gzip.compress(data));return p
++
++class TestRecovery(unittest.TestCase):
++    def test_contiguous_recovery_and_full_priority(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)
++            first=part(root,0,HEADER+A)
++            second=part(root,len(HEADER+A),B)
++            archive=Archive(root,root/"db.sqlite",timezone.utc)
++            validate=lambda p:read_ride(p,timezone.utc)
++            self.assertEqual(pending(root)[0]["parts"],2)
++            result=recover(root,RIDE,validate)
++            self.assertTrue(first.exists() and second.exists())
++            with gzip.open(result,"rt") as f: data=json.load(f)
++            self.assertEqual(data["features"][0]["properties"]["moto"]["SPEED_KMH"],0)
++            self.assertEqual(validate(result)["vehicle_vins"],["ABC1234"])
++            rides,errs=archive.scan()
++            self.assertEqual((len(rides),errs),(1,0))
++            self.assertTrue(rides[0]["recovered"])
++            self.assertEqual(cleanup(root,RIDE,validate),2)
++            original=result.with_name(RIDE+"_full_ride.geojson.gz")
++            original.write_bytes(result.read_bytes())
++            rides,errs=archive.scan()
++            self.assertEqual((len(rides),errs),(1,0))
++            self.assertNotIn("recovered",rides[0])
++            self.assertEqual(archive.ride_path(rides[0]["id"]),original)
++    def test_gap_and_corrupt_and_modified(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)
++            first=part(root,0,HEADER+A)
++            second=part(root,len(HEADER+A)+1,B)
++            validate=lambda p:read_ride(p,timezone.utc)
++            with self.assertRaises(ValueError):recover(root,RIDE,validate)
++            second.unlink()
++            second=part(root,len(HEADER+A),B)
++            second.write_bytes(b"bad")
++            with self.assertRaises(OSError):recover(root,RIDE,validate)
++            second=part(root,len(HEADER+A),B)
++            recover(root,RIDE,validate)
++            second.write_bytes(gzip.compress(B+B))
++            with self.assertRaises(ValueError):cleanup(root,RIDE,validate)
++            self.assertTrue(first.exists() and second.exists())
++    def test_retry_replaces_same_offset_with_larger_part(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)
++            path=part(root,0,HEADER+A)
++            self.assertEqual(part(root,0,HEADER+A+B),path)
++            result=recover(root,RIDE,lambda p:read_ride(p,timezone.utc))
++            self.assertEqual(read_ride(result,timezone.utc)["duration_s"],300)
++    def test_legacy_and_late_full(self):
++        with tempfile.TemporaryDirectory() as work:
++            root=Path(work)
++            (root/(RIDE+".live.csv")).write_bytes(HEADER+A+B)
++            result=recover(root,RIDE,lambda p:read_ride(p,timezone.utc))
++            self.assertTrue(result.exists())

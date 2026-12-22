@@ -1,8 +1,15 @@
-# WonderShift View 0.1.42
+# WonderShift View 0.1.44
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## Nové v 0.1.44 — ruční rekonstrukce Live
+Jako správce v knize jízd otevři **Neukončené jízdy / Live zálohy**.
+Obnovuj pouze ukončenou/ztracenou jízdu. View ověří offsety, GZIP, CSV a nezměněné segmenty, výsledný _recovered_ride.geojson.gz zachová původní ID v roční složce. Zobrazí označení Rekonstruovaná. Zálohy zůstanou až do samostatného potvrzení úklidu; změněné segmenty se nemažou. Pokud později dorazí Full GPX/GeoJSON, dostane přednost před rekonstrukcí. Obnova nezahrnuje neodeslané vzorky. Live soubory a .part nejsou běžné jízdy.
+
+## Nové v 0.1.43: GZIP archivy
+Na NAS čte původní GPX/GeoJSON i .gpx.gz/.geojson.gz; není potřeba ručně rozbalovat. Při shodném ID a složce se zobrazí jediná jízda (GeoJSON má přednost, pak novější soubor). SQLite ukládá pouze souhrny a identitu souboru. Detail se načítá na vyžádání. Průběžné .live.csv.gz ani .part se neindexují. Dashboard a MQTT beze změn. Aktualizuj View před zapnutím GZIP v Control 0.3.35.
 
 ## Nové v 0.1.42: libovolný vlastní dashboard s dynamickými bloky
 
