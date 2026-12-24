@@ -1,8 +1,67 @@
-# WonderShift View 0.1.45
+# WonderShift View 0.1.47
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
-Stejnou kartu lze použít i pro vlastní archiv souborů GPX a GeoJSON, například pro trasy autem, na motorce, na kole nebo pěšky. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## 0.1.47 — 3D Replay, FIT, propojení časovaných záznamů
+
+- **FIT / FIT.GZ**: soubory ulož do stejného archivu jako GPX/GeoJSON. Indexujeme
+  časované rekordy (poloha, rychlost, výška a numerické parametry jako tep).
+  Čteme skutečný binární FIT pomocí připnuté závislosti fitdecode 0.11.0
+  (HA ji instaluje při načtení integrace). FIT se neslučuje automaticky se
+  stejně pojmenovaným GPX. Neznámé nebo nečíselné údaje nedoplňujeme.
+- **Propojené časované záznamy** v detailu: správce vybere časově se překrývající
+  záznam, volitelně upraví jeho čas o sekundy (kladné = později). Nastavení
+  zdroje polohy, výšky a rychlosti: automaticky (hlavní, při chybějící řadě
+  doplněk), hlavní nebo konkrétní záznam. Ostatní dostupné řady jsou v grafech
+  a Mini pod svým zdrojovým názvem. Změny jsou virtuální, bez přepisu originálů.
+  Odpojení zrušíš odškrtnutím. Doplňkové záznamy jsou standardně skryté v knize
+  (volitelně zobrazitelné); součty je nepočítají dvakrát. Indexované původní
+  souhrny se nemění, při výběru zdroje se mění zobrazená časová řada/poloha.
+  Automatika nenahrazuje jednotlivé mezery v existující řadě. Vnořené či
+  vícenásobné propojení téhož doplňku není povoleno. Sloučení časů není závodní
+  ani laboratorní synchronizace; posun ověř vizuálně.
+- **Mapové zdroje** v knize jízd (správce): XYZ, WMTS s běžnou XYZ šablonou,
+  WMS 1.1.1 (EPSG:3857), Google 3D (API klíč). URL může mít zástupný
+  `{api_key}`. Správa je uložena odděleně v HA `.storage/wondershift_view.settings`
+  společně s propojeními. Zálohuj tento soubor spolu s nastavením HA.
+  Klíč není v YAML ani v senzoru, není však šifrovaný a autorizovaný klient
+  HA ho může načíst. Používej klíč omezený na příslušné API a původ.
+  Dřívější mapy z YAML zůstávají dostupné. Zobrazení 2D používá HACS Map Card;
+  3D používá vlastní engine, dodavatel dlaždic musí podporovat CORS.
+  Pro Online je volitelná stejná nabídka podkladů: v konfiguraci strategie
+  `shared_online_map: true` (poslední poloha, bez 2h historie). Výchozí
+  nativní mapa HA s historií zůstává beze změny.
+- **3D Replay** v detailu jízdy: pouze pro časovanou polohu. Samostatný
+  přehrávač; OpenFreeMap a výškové dlaždice Mapzen, volitelně vlastní
+  raster/WMTS/WMS nebo Google Maps 3D s vlastním klíčem. Kamera, posuvník,
+  rychlost, volitelná kvalita a editovatelné Mini (číslo, budík, sloupec, graf,
+  poloha, velikost, krytí, maximum). Nastavení Mini a kamery je místní prohlížeči.
+  3D mapy potřebují WebGL a internet k mapovým podkladům. MapLibre GL JS
+  5.6.1 (BSD-3-Clause, distribuční licence v frontend/MAPLIBRE-LICENSE.txt)
+  je přibalen v originální distribuční podobě, načte se až po otevření 3D.
+  Aktualizujeme jej spolu s ověřenou verzí View; není závislý na CDN knihovny.
+- **Experimentální export WebM** (bez zvuku): časový rozsah, rychlost,
+  720p/1080p, formát na šířku/výšku, 25/30 FPS. Vyžaduje MediaRecorder
+  a podporovaný videoenkodér prohlížeče; vzniká v reálném čase podle rychlosti
+  přehrávání. Export mapy pouze při výslovném povolení zdroje, Google a známé
+  URL Mapy.cz/Mapy.com jsou blokovány. Respektuj podmínky zdrojů a atribuci.
+  Výstup je experimentální; test v headless prohlížeči nepřinesl platný soubor
+  WebM. Reálný prohlížeč, Google klíč, živé dlaždice a Home Assistant je nutné
+  ještě ověřit. Normální 2D mapy a dosavadní přehrávání jsou nezávislé.
+- MQTT, Bridge, Control a Lab beze změny.
+
+## 0.1.46 — profily, výběr telemetrie a přehrávání jízd
+
+- Neukončené jízdy / Live zálohy: tlačítko seznam otevře i sbalí.
+- Kniha jízd: samostatná sbalitelná sekce **Profily motocyklů**. Lze zadat název, volitelný VIN, přiřadit plnou MAC Bridge od zvoleného data a převést jej na jiný motocykl. Historická přiřazení zůstávají zachována; intervaly se nesmí překrývat. Profily spravuje správce HA; jsou uloženy v HA, nikoli do archivu. Detail umožňuje ruční přiřazení. Priorita: ruční volba, jednoznačný VIN, výslovně zaznamenaná plná MAC s platností pro celou jízdu. Bez identity se nic nepřiřadí odhadem. Současný Control MAC do archivů běžně neukládá. Simulace se nepřiřazuje automaticky.
+- Samostatné konfigurovatelné dynamické karty: výběr zařízení, profilu a konkrétních entit; původní automatický dashboard a MQTT topicy zůstávají beze změny.
+- Detail jízdy: dynamický seznam numerických parametrů pro grafy a značky minim/maxim na mapě, pokud je dostupná poloha. Rychlost automaticky používá CAN a při chybějících datech GPS; lze zvolit CAN, GPS nebo oba (samostatné grafy). Jednotky DBC dle souboru, chybějící údaje se nedoplňují.
+- Časový posuvník a přehrávání 0,25× až 30×, kurzor grafů, poloha a vybrané hodnoty z uložených dat. Přehrávání vyžaduje časové údaje; skutečné mezery se nepřekrývají vymyšlenými hodnotami. Kliknutí do časového grafu nastaví polohu v čase.
+- Běžné GPX/GeoJSON nadále fungují bez profilu a VIN. S časovanými GPS body lze zobrazit GPS rychlost, výšku (je-li uložena), průběh a mapu. Nečasované trasy zůstávají prohlížitelné bez časového přehrávání.
+- Aktualizace odvozeného indexu na verzi 5 jednorázově přepočítá souhrny. Zálohuj integraci, index a HA úložiště profilů; původní formát jízd ani MQTT se nemění. Nové ovládací prvky CZ/EN, starší texty zatím nejsou přeloženy kompletně.
+- Testy: Python (archiv, index, GPX, Live a profily) a Node (dashboard, sekce a identita). Skutečný Home Assistant a vizuální ověření mapy je nutné provést po instalaci.
 
 ## 0.1.45 — VIN a Live v kategoriích
 Filtr VIN (včetně Bez VIN) ovlivňuje knihu, mapu, graf období a souhrn. VIN není část adresáře. Control může ukládat například do WonderShift/rides/Moto, View sleduje WonderShift/rides. Live obnova respektuje kategorii; rekonstruovaný soubor je ve stejné kategorii a roční složce. Full má přednost při stejném ID a umístění. Control uklízí Live po potvrzeném Full; View samo rekonstruovaný soubor nemaže. [Upozornění](UPOZORNENI.md).
@@ -82,13 +141,12 @@ MAC, blok může zůstat prázdný; výchozí režim je automaticky všechna za�
 Nadále platí stejný soubor `dashboard-auto.yaml` a stejná strategie
 `custom:wondershift-view`. Původní `dashboard.yaml` zůstává beze změny.
 
-### VIN, nikoli MAC v jízdách
+### VIN a explicitní identita zařízení v jízdách
 
-MAC zůstává identitou zařízení v online registrech. View nepřidává MAC
-do záznamů, nezobrazuje ji v knize jízd a neindexuje ji do souhrnu jízdy.
-Pokud ji 0.1.41 dříve přidala do odvozeného SQLite souhrnu, interní migrace
-3 → 4 ji odstraní bez přepočtu tras. Původní GPX/GeoJSON, historie ani
-editace se nemažou a nemění. VIN a jeho zdroj zůstávají volitelné.
+MAC je primárně identita zařízení v online registrech. Od 0.1.46 lze
+použít explicitní úplnou MAC Bridge ze záznamu, pokud ji skutečně obsahuje.
+View ji nikdy nedoplňuje do původních souborů ani ji neodvozuje z aktuálního
+připojení. VIN a jeho zdroj zůstávají volitelné.
 
 ## Z 0.1.41: automatický dashboard
 
@@ -145,14 +203,14 @@ texty v kartě archivu nebyly v této verzi překládány.
 
 Existující záznamy, výpočty a editor se nemění. Čte se řídký VIN/VIN_SOURCE
 z exportu Control 0.3.26 (GeoJSON `properties.esp`, GPX `ww:s/ww:v` ve
-skupině esp). MAC se v jízdách neindexuje ani nezobrazuje.
+skupině esp). Od 0.1.46 se čte i explicitní plná BRIDGE_MAC, pokud je v záznamu.
 Jméno motocyklu může pocházet z explicitního vehicle_name nebo z uživatelské
 mapy VIN. Více hodnot a simulace jsou rozlišeny; nepřebírá se identita právě
 připojeného Bridge. Staré GPX/GeoJSON bez metadat, jiné dopravní prostředky,
 kombinované trasy a upravené jízdy nadále fungují. U složených jízd, které
 nemají vlastní zaznamenanou identitu, se údaj nedoplňuje odhadem.
-Index SQLite se při přechodu ze starší verze než 3 jednorázově přepočítá
-na interní verzi 4; z indexu 3 se pouze odstraní případná MAC. Schéma tabulky,
+Index SQLite se při přechodu na 0.1.46 jednorázově přepočítá
+na interní verzi 5. Schéma tabulky,
 GPX, GeoJSON, editace a mapové výpočty se nemění.
 
 ### Testy

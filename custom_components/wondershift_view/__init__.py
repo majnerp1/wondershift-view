@@ -15,6 +15,10 @@ import voluptuous as vol
 
 from .archive import Archive, read_ride
 from . import live_recovery
+from .vehicle_profiles import validate
+from .map_sources import validate_maps
+from .record_links import validate_links
+from homeassistant.helpers.storage import Store
 
 DOMAIN = "wondershift_view"
 LOGGER = logging.getLogger(__name__)
@@ -25,7 +29,7 @@ async def async_setup(hass, config):
     frontend = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js")
+        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "maplibre-gl.js", "maplibre-gl.css")
     ] + [
         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
     ])
@@ -36,6 +40,8 @@ async def async_setup(hass, config):
     websocket_api.async_register_command(hass, async_routes)
     websocket_api.async_register_command(hass, async_edit_ride)
     websocket_api.async_register_command(hass, async_live_recovery)
+    websocket_api.async_register_command(hass, async_vehicle_profiles)
+    websocket_api.async_register_command(hass, async_view_settings)
     return True
 
 
@@ -132,6 +138,68 @@ async def async_live_recovery(hass,connection,msg):
 
 
 
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "wondershift_view/vehicle_profiles",
+    vol.Required("data"): dict,
+})
+@websocket_api.async_response
+async def async_vehicle_profiles(hass, connection, msg):
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"],"unauthorized","Admin required")
+        return
+    entries=[entry for entry in hass.config_entries.async_entries(DOMAIN) if getattr(entry,"runtime_data",None) is not None]
+    if not entries:
+        connection.send_error(msg["id"],"not_loaded","Archive not loaded")
+        return
+    runtime=entries[0].runtime_data
+    try:
+        async with runtime.lock:
+            data=validate(msg["data"])
+            await runtime.profile_store.async_save(data)
+            runtime.catalog.set_profiles(data)
+        connection.send_result(msg["id"],data)
+    except (ValueError,TypeError,KeyError,AttributeError,OSError) as exc:
+        connection.send_error(msg["id"],"invalid_profiles",str(exc))
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "wondershift_view/settings",
+    vol.Required("action"): vol.In(("get","maps","links")),
+    vol.Optional("data"): dict,
+})
+@websocket_api.async_response
+async def async_view_settings(hass, connection, msg):
+    entries=[entry for entry in hass.config_entries.async_entries(DOMAIN) if getattr(entry,"runtime_data",None) is not None]
+    if not entries:
+        connection.send_error(msg["id"],"not_loaded","Archive not loaded")
+        return
+    runtime=entries[0].runtime_data
+    action=msg["action"]
+    if action!="get" and not connection.user.is_admin:
+        connection.send_error(msg["id"],"unauthorized","Admin required")
+        return
+    try:
+        async with runtime.lock:
+            if action!="get":
+                data=dict(runtime.settings)
+                if action=="maps":data["maps"]=validate_maps(msg["data"]["maps"])
+                else:
+                    rides=await hass.async_add_executor_job(runtime.archive.list)
+                    data["links"]=validate_links(msg["data"]["links"],rides)
+                await runtime.settings_store.async_save(data)
+                runtime.settings=data
+                runtime.archive.links=data["links"]
+                if action=="links":
+                    rides=await hass.async_add_executor_job(runtime.archive.list)
+                    runtime.catalog.update(rides,None)
+                    key=runtime.selected.native_value
+                    if key:
+                        detail=await hass.async_add_executor_job(runtime.archive.detail,key)
+                        runtime.selected.update(key,detail)
+            connection.send_result(msg["id"],runtime.settings)
+    except (ValueError,TypeError,KeyError,AttributeError,OSError) as exc:
+        connection.send_error(msg["id"],"invalid_settings",str(exc))
+
 class ArchiveRuntime:
     def __init__(self, hass, archive):
         self.hass = hass
@@ -165,6 +233,13 @@ async def async_setup_entry(hass, entry):
     archive = Archive(entry.data["archive_path"], hass.config.path("wondershift_rides.sqlite"),
                       ZoneInfo(hass.config.time_zone))
     runtime = entry.runtime_data = ArchiveRuntime(hass, archive)
+    runtime.settings_store = Store(hass, 1, "wondershift_view.settings")
+    runtime.settings = await runtime.settings_store.async_load() or {"maps":[],"links":{}}
+    runtime.settings.setdefault("maps",[])
+    runtime.settings.setdefault("links",{})
+    archive.links=runtime.settings["links"]
+    runtime.profile_store = Store(hass, 1, "wondershift_view.vehicles")
+    runtime.profiles = await runtime.profile_store.async_load() or {"profiles":[],"overrides":{}}
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor", "button"])
     hass.services.async_register(DOMAIN, "select_ride", runtime.select,
                                  schema=vol.Schema({vol.Required("ride_id"): str}))

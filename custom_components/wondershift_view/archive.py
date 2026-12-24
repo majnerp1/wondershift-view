@@ -16,6 +16,7 @@ from statistics import median
 from xml.etree import ElementTree
 
 from .ride_identity import RideIdentity
+from .ride_parameters import parameters, gpx_telemetry
 
 SUFFIX = "_full_ride"
 RECOVERED_SUFFIX = "_recovered_ride"
@@ -102,6 +103,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
     elevation_km = 0.0
     extrema = {}
     route_points = []
+    parameter_meta, parameter_series, parameter_extrema = {}, defaultdict(list), {}
 
     def observe(kind, value, coord):
         if not detail or value is None or coord is None:
@@ -119,7 +121,10 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         profile.append([round(elevation_km, 5), height])
         observe("elevation", height, coord)
         return profile
-    if ride_format(path) == ".geojson":
+    if ride_format(path) in (".geojson", ".fit"):
+        if ride_format(path)==".fit":
+            from .fit_reader import fit_geojson
+            with ride_open(path) as source:data=fit_geojson(source)
         if data is None:
             with ride_open(path,text=True) as source:
                 data = json.load(source)
@@ -159,6 +164,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
             raise ValueError("Neplatný soubor GPX")
         if not geometry_only:
             identity.gpx(root)
+        extra = {timestamp(k): v for k,v in gpx_telemetry(root).items() if timestamp(k)} if not geometry_only else {}
+        fixes={}
         segment_number = 1
         for segment in root.findall(".//{*}trkseg"):
             line, profile = [], []
@@ -181,7 +188,23 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                             seconds = (time - previous_time).total_seconds()
                             if seconds > 0:
                                 speed = distance(line[-1], coord) * 1000 / seconds
-                        samples.append((time, coord, {"gps": {"gps_speed_mps": speed}, "_route_height": height if detail else None}))
+                        props = extra.pop(time, {})
+                        fixes[time]=(coord,height if detail else None)
+                        try:
+                            stored=float(node.findtext(".//{urn:bmw-wonderwheel:ride:1}gpsSpeed", ""))
+                            if number(stored) is not None and stored>=0: speed=stored
+                        except ValueError:
+                            pass
+                        props.setdefault("gps", {}).setdefault("gps_speed_mps", speed)
+                        props["_route_height"] = height if detail else None
+                        for ext in node.findall(".//{*}extensions//*"):
+                            name=ext.tag.split("}")[-1].lower()
+                            units={"hr":"bpm","cad":"rpm","atemp":"°C","wtemp":"°C","power":"W"}
+                            if name not in units: continue
+                            try:v=number(float(ext.text))
+                            except (ValueError,TypeError):continue
+                            if v is not None:props.setdefault("dbc",{})[name]={"value":v,"unit":units[name],"mapped":True}
+                        samples.append((time, coord, props))
                         if detail:
                             samples[-1][2]["_editor_point"] = [None, segment_number, len(line) + 1]
                         previous_time = time
@@ -191,6 +214,12 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                 segment_number += 1
             if profile:
                 elevation.append(profile)
+        if not geometry_only:
+            for at,props in extra.items():
+                coord,height=fixes.get(timestamp(props.get("_fix_time")),(None,None))
+                props["_telemetry_only"]=True
+                props["_route_height"]=height
+                samples.append((at,coord,props))
     if not any(segments):
         segments = [[coord for _, coord, _ in samples if coord]]
     segments = [line for line in segments if line]
@@ -201,7 +230,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
     start = min(times) if times else (
         datetime.strptime(fallback[0], "%Y%m%d-%H%M%S").replace(tzinfo=zone) if fallback else None)
     gps_km = sum(distance(a, b) for line in segments for a, b in zip(line, line[1:]))
-    odo, speeds, gps_speeds, markers = [], [], [], []
+    odo, speeds, gps_speeds, combined_speeds, markers = [], [], [], [], []
     charts = {"can": [], "gps": [], "rpm": []}
     abs_active, lean = False, None
     ordered = sorted(samples, key=lambda row: row[0].timestamp() if row[0] else float("inf"))
@@ -215,9 +244,20 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
             speeds.append(speed)
         if speed_gps is not None:
             gps_speeds.append(speed_gps)
+        if speed is not None or speed_gps is not None:
+            combined_speeds.append(speed if speed is not None else speed_gps)
         if not detail:
             continue
-        if coord:
+        for key,label,unit,value in parameters(props, speed_gps):
+            parameter_meta[key] = {"label":label,"unit":unit}
+            if time and start:
+                parameter_series[key].append([(time-start).total_seconds(),value])
+            if coord:
+                for prefix,cmp in (("min",lambda a,b:a<b),("max",lambda a,b:a>b)):
+                    k=(prefix,key)
+                    if k not in parameter_extrema or cmp(value,parameter_extrema[k][0]):
+                        parameter_extrema[k]=(value,coord,time)
+        if coord and not props.get("_telemetry_only"):
             route_points.append([*coord, time.isoformat() if time else None, speed, speed_gps, props.get("_route_height")])
             if props.get("_editor_point"):
                 route_points[-1].append(props["_editor_point"])
@@ -250,7 +290,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                "distance_km": round(odo_km, 3) if odo_km is not None else (round(gps_km, 3) if segments else None),
                "distance_source": "ODO" if odo_km is not None else ("GPS" if segments else None),
                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
-               "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None)}
+               "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None),
+               "max_speed_auto_kmh": max(combined_speeds, default=None)}
     summary.update(identity.summary())
     if ride_stem(path).endswith(RECOVERED_SUFFIX):summary["recovered"]=True
     if not detail:
@@ -267,7 +308,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
         label, unit = labels[kind]
         markers.append(feature(key, coord, Název=f"{prefix.title()}. {label}",
                                Hodnota=f"{value:.0f} {unit}" if unit == "km/h" else f"{value:.1f} {unit}"))
-    if ride_format(path) == ".geojson" and not any(len(row) > 6 for row in route_points):
+    if ride_format(path) in (".geojson", ".fit") and not any(len(row) > 6 for row in route_points):
         # Čísla vycházejí z geometrie, kterou používá editor. Vzorky mohou mít jiné pořadí.
         samples_at = defaultdict(deque)
         for row in route_points:
@@ -282,9 +323,17 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                     route_points.append(row)
                 row.append([None, segment, index])
     charts["elevation"] = elevation
+    for (prefix,key),(value,coord,time) in parameter_extrema.items():
+        if key in ("can","gps","height"): continue
+        info=parameter_meta[key]
+        markers.append(feature(f"{prefix}_param:{key}",coord,
+            Název=f"{prefix.title()}. {info['label']}",Hodnota=f"{value:.2f} {info['unit']}".strip(),
+            Čas=time.isoformat() if time else None))
+    # Časové řady a katalog jsou pouze v detailu, nikoli v katalogu jízd.
     tracks = [feature("track", line) for line in segments if len(line) >= 2]
     return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers},
-            "charts": charts, "route_points": route_points}
+            "charts": charts, "route_points": route_points,
+            "parameters": parameter_meta, "parameter_series": dict(parameter_series)}
 
 
 class Archive:
@@ -292,6 +341,7 @@ class Archive:
         self.root = Path(root)
         self.db = db
         self.zone = zone
+        self.links = {}
 
     def connect(self):
         db = sqlite3.connect(self.db)
@@ -322,7 +372,7 @@ class Archive:
         for folder in folders:
             for path in sorted(folder.iterdir()):
                 ext = ride_format(path)
-                if path.is_symlink() or not path.is_file() or ext not in (".geojson", ".gpx"):
+                if path.is_symlink() or not path.is_file() or ext not in (".geojson", ".gpx", ".fit"):
                     continue
                 if ride_stem(path).endswith(("gpx_online", "_online", ".live")):
                     continue
@@ -331,12 +381,13 @@ class Archive:
                 # při shodě komprimovaná. Nekomprimovaná a GZIP kopie nejsou dvě jízdy.
                 def rank(p):
                     return (not ride_stem(p).endswith(RECOVERED_SUFFIX),ride_format(p)==".geojson",p.stat().st_mtime_ns,p.suffix.lower()==".gz")
+                if ext==".fit": key += ".fit"
                 if key not in files or rank(path)>rank(files[key]):
                     files[key]=path
         errors = 0
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
-            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 3
+            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 5
             for key, path in files.items():
                 stat = path.stat()
                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
@@ -350,7 +401,7 @@ class Archive:
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
             if files and not errors and recalculate:
-                db.execute("PRAGMA user_version = 4")
+                db.execute("PRAGMA user_version = 5")
             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
             if files:
                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
@@ -381,6 +432,11 @@ class Archive:
         rides = [ride for ride in rides if ride["id"] not in hidden]
         for ride in rides:
             ride.pop("bridge_macs", None)
+        valid_ids={r["id"] for r in rides}
+        parents={x["id"]:k for k,spec in self.links.items() if k in valid_ids for x in spec["sources"]}
+        for ride in rides:
+            parent=parents.get(ride["id"])
+            if parent:ride["linked_to"]=parent
         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
                       if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
 
@@ -394,7 +450,19 @@ class Archive:
             raise ValueError("Soubor je mimo archiv.")
         return path
 
-    def detail(self, key):
+    def detail(self,key):
+        from .record_links import combine
+        main=self.raw_detail(key)
+        spec=self.links.get(key)
+        if spec:
+            others=[]
+            for source in spec["sources"]:
+                try:others.append((source,self.raw_detail(source["id"])))
+                except (ValueError,OSError,EOFError,KeyError):continue
+            return combine(main,others,spec)
+        return main
+
+    def raw_detail(self, key):
         if key.startswith("edit-"):
             for edit in self.read_edits().values():
                 for output in edit["outputs"]:
@@ -516,7 +584,7 @@ class Archive:
         budget = max(8, min(200, 12000 // max(1, len(keys))))
         for key in keys:
             try:
-                if key.startswith("edit-"):
+                if key.startswith("edit-") or key in self.links:
                     routes[key] = [item["geometry"]["coordinates"] for item in self.detail(key)["map_geojson"]["features"]
                                    if item["properties"]["kind"] == "track"]
                     continue

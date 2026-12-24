@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {resolveProfile} from "../custom_components/wondershift_view/frontend/vehicle-profiles.js";
+const a={id:"a",vin:"ABC1234",assignments:[{mac:"112233445566",from:"2026-01-01T00:00:00Z",to:"2026-02-01T00:00:00Z"}]};
+const b={id:"b",vin:"DEF1234",assignments:[{mac:"112233445566",from:"2026-02-01T00:00:00Z",to:""}]};
+const data={profiles:[a,b],overrides:{manual:"a"}};
+const ride={start_at:"2026-02-15T00:00:00Z",source_identifiers:["112233445566"]};
+assert.equal(resolveProfile(ride,data),b);
+assert.equal(resolveProfile({...ride,vehicle_vins:["ABC1234"]},data),a);
+assert.equal(resolveProfile({...ride,id:"manual",vehicle_vins:["DEF1234"]},data),a);
+assert.equal(resolveProfile({...ride,source_identifiers:[]},data),null);
+assert.equal(resolveProfile({...ride,vehicle_vins:["UNKNOWN"]},data),null);
+assert.equal(resolveProfile({...ride,start_at:"2026-01-31T23:59:59Z",duration_s:2},data),null);
+assert.equal(resolveProfile({...ride,vehicle_vins:["ABC1234"],vin_sources:["SIMULATOR"]},data),null);
+console.log("PASS profile precedence, intervals, missing/mixed identities.");

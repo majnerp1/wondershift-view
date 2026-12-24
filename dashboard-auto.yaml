@@ -2,6 +2,8 @@
 # Na HA 2026.5+ lze take zvolit WonderShift View v nabídce komunitních dashboardů.
 strategy:
   type: custom:wondershift-view
+  # Volitelně společná mapa poslední polohy místo HA mapy s historií:
+  # shared_online_map: true
   # Volitelně vlastní mapové podklady z existujícího dashboardu:
   # map_card:
   #   base_maps: [...]

@@ -1,8 +1,13 @@
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.42";
-import { rideColor } from "./route-map.js?v=0.1.42";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.47";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.47";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.47";
+import { rideColor } from "./route-map.js?v=0.1.47";
+
+const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
 
 /** Kniha jízd, mapy a grafy pro dashboard HA. */
 class WonderShiftViewCard extends HTMLElement {
+  t(cs,en) { return (this._hass?.language || this._hass?.locale?.language || "cs").startsWith("cs") ? cs : en; }
   setConfig(config) {
     this.config = config;
     if (!this.shadowRoot) this.attachShadow({mode: "open"});
@@ -63,6 +68,7 @@ class WonderShiftViewCard extends HTMLElement {
       const state = this._hass.states[id] || {entity_id: id, state: "active"};
       const icons = {
         start: "mdi:play-circle",
+        online: "mdi:motorbike",
         finish: "mdi:flag-checkered",
         min_elevation: "mdi:image-filter-hdr",
         max_elevation: "mdi:image-filter-hdr",
@@ -71,6 +77,11 @@ class WonderShiftViewCard extends HTMLElement {
         min_speed_can: "mdi:speedometer-slow",
         max_speed_can: "mdi:speedometer",
       };
+      for(const marker of markers) {
+        const k=marker.properties.kind;
+        if(k.startsWith("min_param:")||k.startsWith("max_param:"))icons[k]=k.includes("LEAN")?"mdi:angle-acute":"mdi:chart-line";
+        if(k==="max_lean")icons[k]="mdi:angle-acute";
+      }
       const extrema = markers.filter(marker => !Object.hasOwn(icons, marker.properties.kind));
       const pointLabels = [];
       const localState = {
@@ -101,7 +112,7 @@ class WonderShiftViewCard extends HTMLElement {
       for (const marker of markers) {
         const kind = marker.properties.kind;
         if (!Object.hasOwn(icons, kind)) continue;
-        const entity = `sensor.wondershift_view_map_${kind}`;
+        const entity = `sensor.wondershift_view_map_marker_${entities.length}`;
         const [longitude, latitude] = marker.geometry.coordinates;
         mapStates[entity] = {...state, entity_id: entity, attributes: {
           latitude, longitude, friendly_name: marker.properties.Název,
@@ -109,7 +120,7 @@ class WonderShiftViewCard extends HTMLElement {
         const minimum = kind.startsWith("min_");
         const maximum = kind.startsWith("max_");
         if (minimum || maximum) pointLabels.push([longitude, latitude,
-          [marker.properties.Název, marker.properties.Hodnota].filter(Boolean)]);
+          [marker.properties.Název, marker.properties.Hodnota || (marker.properties.Úhel_deg!=null?marker.properties.Úhel_deg+"°":null), marker.properties.Čas ? new Date(marker.properties.Čas).toLocaleString():null].filter(Boolean)]);
         entities.push({entity, display: "icon", size: 30, icon: icons[kind],
           label: minimum ? "↓" : maximum ? "↑" : undefined,
           color: minimum ? "#2563eb" : maximum ? "#b45309" : kind === "start" ? "#15803d" : "#b91c1c",
@@ -124,7 +135,7 @@ class WonderShiftViewCard extends HTMLElement {
       const customMap = options.tile_layer_url || options.tile_layers?.length
         ? {name: "Vlastní podklad"} : null;
       if (customMap) basemaps.push(customMap);
-      const configured = [...(Array.isArray(extraMaps) ? extraMaps : []), customBase];
+      const configured = mapSources(mapConfig,this.settings);
       for (const layer of configured) {
         if (!layer?.name || typeof layer.url !== "string" || !layer.attribution
           || basemaps.some(base => base.name === layer.name)) continue;
@@ -151,7 +162,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.42", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.47", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels, overview},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -209,7 +220,17 @@ class WonderShiftViewCard extends HTMLElement {
     const catalog = this.config.catalog || "sensor.wondershift_view_kniha_jizd";
     const selected = this.config.selected || "sensor.wondershift_view_vybrana_jizda";
     const state = hass.states[this.config.mode === "detail" ? selected : catalog];
-    if (this.seen && this.state === state) return;
+    if(this.config.mode==="online"){
+      const points=(this.config.tracker_ids||[]).map(id=>hass.states[id]).filter(s=>s&&Number.isFinite(s.attributes?.longitude)&&Number.isFinite(s.attributes?.latitude)).map(s=>({type:"Feature",geometry:{type:"Point",coordinates:[s.attributes.longitude,s.attributes.latitude]},properties:{kind:"online",Název:s.attributes.friendly_name||s.entity_id}}));
+      const key=JSON.stringify(points);
+      if(!this.settingsRequested){this.settingsRequested=true;settingsRequest(hass).then(data=>{this.settings=data;this.onlineKey=null;if(this.isConnected)this.hass=this._hass;}).catch(()=>{this.settingsRequested=false;});}
+      if(key===this.onlineKey)return;this.onlineKey=key;
+      this.body.replaceChildren();const host=this.element(this.body,"div");this.renderMap(host,[],points);return;
+    }
+    if(!this.settingsRequested){this.settingsRequested=true;settingsRequest(hass).then(data=>{this.settings=data;if(this.isConnected)this.render();}).catch(()=>{this.settingsRequested=false;});}
+    const profiles=profileData(hass);
+    if (this.seen && this.state === state && this.profileState===profiles) return;
+    this.profileState=profiles;
     this.state = state;
     this.seen = true;
     this.render();
@@ -222,7 +243,7 @@ class WonderShiftViewCard extends HTMLElement {
 
   element(parent, tag, content) {
     const node = document.createElement(tag);
-    if (content != null) node.textContent = content;
+    if (content != null) node.textContent = this.t(content, Object.hasOwn(UI_EN,content)?UI_EN[content]:content);
     parent.append(node);
     return node;
   }
@@ -247,6 +268,8 @@ class WonderShiftViewCard extends HTMLElement {
       const label = this.config.vehicles?.[vin];
       if (typeof label === "string" && label.trim()) names.add(label.trim());
     }
+    const assigned=resolveProfile(ride,profileData(this._hass));
+    if(assigned) names.add(assigned.name);
     const parts = [...names, ...vins.map(v => "VIN " + v)];
     if (ride.vin_sources?.includes("SIMULATOR")) parts.push(ride.vin_sources.includes("CAN") ? (translate ? "CAN + simulace" : "CAN + simulation") : "SIM");
     return parts.join(" · ");
@@ -261,6 +284,8 @@ class WonderShiftViewCard extends HTMLElement {
   }
 
   render() {
+    this.replayStop?.();
+    this.stop3d?.();this.stop3d=null;
     this.body.replaceChildren();
     if (this.config.mode === "detail") this.detail();
     else this.catalog();
@@ -310,13 +335,16 @@ class WonderShiftViewCard extends HTMLElement {
     };
     if (this._hass.user?.is_admin) {
       const area=this.element(this.body,"div");
-      const button=this.element(area,"button","Neukončené jízdy / Live zálohy");
+      const button=this.element(area,"button",this.t("Zobrazit neukončené jízdy","Show unfinished rides"));
       const details=this.element(area,"div");
+      details.hidden=true;
       const load=async(action="list",ride="")=>{
         button.disabled=true;
         try {
           const rows=await this._hass.callWS({type:"wondershift_view/live_recovery",action,ride});
           details.replaceChildren();
+          this.liveCount=rows.length;
+          button.textContent=this.t("Skrýt neukončené jízdy","Hide unfinished rides")+" ("+rows.length+")";
           if(!rows.length)this.element(details,"span","Žádné neukončené jízdy.");
           for(const row of rows){
             const entry=this.element(details,"div",row.id+" · "+row.parts+" částí · "+(row.bytes/1048576).toFixed(2)+" MB");
@@ -329,9 +357,29 @@ class WonderShiftViewCard extends HTMLElement {
         } catch(e){details.textContent=e.message||"Live zálohu nelze načíst.";}
         finally{button.disabled=false;}
       };
-      button.onclick=()=>load();
+      button.onclick=()=>{
+        details.hidden=!details.hidden;
+        if(!details.hidden) {this.liveOpen=true;button.textContent=this.t("Skrýt neukončené jízdy","Hide unfinished rides");load();}
+        else {this.liveOpen=false;button.textContent=this.t("Zobrazit neukončené jízdy","Show unfinished rides")+(Number.isInteger(this.liveCount)?" ("+this.liveCount+")":"");}
+      };
     }
     const archive = this.state?.attributes.rides || [];
+    const pdata=profileData(this._hass);
+    if(this._hass.user?.is_admin){this.profileEditor(archive,pdata);settingsPanel(this.body,this._hass,this.config,data=>{this.settings=data;this.render();},(a,b)=>this.t(a,b));}
+    const linkLabel=this.element(filters,"label");const showLinked=this.element(linkLabel,"input");showLinked.type="checkbox";showLinked.checked=localStorage.getItem("ws-show-linked")==="true";linkLabel.append(this.t("Doplňkové záznamy","Linked records"));showLinked.onchange=()=>{localStorage.setItem("ws-show-linked",String(showLinked.checked));this.render();};
+    const moto=this.element(filters,"select");
+    this.element(moto,"option",this.t("Všechny profily","All profiles")).value="";
+    this.element(moto,"option",this.t("Nepřiřazené","Unassigned")).value="unassigned";
+    for(const p of pdata.profiles) this.element(moto,"option",p.name).value=p.id;
+    moto.value=localStorage.getItem("wondershift-view-profile")||"";
+    if(moto.selectedIndex<0)moto.value="";
+    moto.onchange=()=>{localStorage.setItem("wondershift-view-profile",moto.value);this.render();};
+    const source=this.element(filters,"select");
+    this.element(source,"option",this.t("Všechny identifikátory","All identifiers")).value="";
+    for(const id of [...new Set(archive.flatMap(r=>r.source_identifiers||[]))].sort()) this.element(source,"option",id).value=id;
+    source.value=localStorage.getItem("wondershift-view-source")||"";
+    if(source.selectedIndex<0)source.value="";
+    source.onchange=()=>{localStorage.setItem("wondershift-view-source",source.value);this.render();};
     const categories = [...new Set(archive.flatMap(ride => ride.categories || [""]))];
     const categoryKey = "wondershift-view-category";
     let selectedCategory = "";
@@ -371,9 +419,17 @@ class WonderShiftViewCard extends HTMLElement {
       ["date", "Datum", "date", ride => ride.start_at && this.dateKey(new Date(ride.start_at))],
       ["distance", "Délka (km)", "number", ride => ride.distance_km],
       ["duration", "Doba (min)", "number", ride => ride.duration_s == null ? null : ride.duration_s / 60],
-      ["speed", "Max. rychlost (km/h)", "number", ride => ride.max_speed_can_kmh ?? ride.max_speed_gps_kmh],
+      ["speed", this.t("Max. rychlost (km/h)","Max speed (km/h)"), "number", ride => {
+        const mode=localStorage.getItem("wondershift-speed")||"auto";
+        return mode==="can"?ride.max_speed_can_kmh:mode==="gps"?ride.max_speed_gps_kmh:mode==="both"?
+          (ride.max_speed_can_kmh==null&&ride.max_speed_gps_kmh==null?null:Math.max(ride.max_speed_can_kmh??-Infinity,ride.max_speed_gps_kmh??-Infinity)):
+          ride.max_speed_auto_kmh??ride.max_speed_can_kmh??ride.max_speed_gps_kmh;
+      }],
     ];
     const rides = archive.filter(ride =>
+      (showLinked.checked||!ride.linked_to) &&
+      (!moto.value || (moto.value==="unassigned" ? !resolveProfile(ride,pdata) : resolveProfile(ride,pdata)?.id===moto.value)) &&
+      (!source.value || (ride.source_identifiers||[]).includes(source.value)) &&
       (!selectedVin || (selectedVin === "missing" ? !(ride.vehicle_vins || []).length : (ride.vehicle_vins || []).includes(selectedVin))) &&
       (!selectedCategory ||
         (ride.categories || [""]).some(name => `folder:${name}` === selectedCategory)) &&
@@ -385,10 +441,11 @@ class WonderShiftViewCard extends HTMLElement {
         const parse = type === "number" ? Number : String;
         return value != null && (!from || value >= parse(from)) && (!to || value <= parse(to));
       }));
-    this.periodChart(rides);
-    const sum = key => rides.some(ride => ride[key] != null)
-      ? rides.reduce((total, ride) => total + (ride[key] ?? 0), 0) : null;
-    this.element(this.body, "strong", `${rides.length} jízd · ${this.display(sum("distance_km"), "km")} · ${this.duration(sum("duration_s"))}`);
+    const uniqueRides=rides.filter(r=>!r.linked_to);
+    this.periodChart(uniqueRides);
+    const sum = key => uniqueRides.some(ride => ride[key] != null)
+      ? uniqueRides.reduce((total, ride) => total + (ride[key] ?? 0), 0) : null;
+    this.element(this.body, "strong", `${uniqueRides.length} jízd · ${this.display(sum("distance_km"), "km")} · ${this.duration(sum("duration_s"))}`);
     const map = this.element(this.body, "div");
     const printControls = this.element(this.body, "div");
     printControls.className = "filters";
@@ -529,6 +586,76 @@ class WonderShiftViewCard extends HTMLElement {
         } finally { list.inert = false; }
       };
     }
+  }
+
+
+  profileEditor(rides,pdata) {
+    const box=this.element(this.body,"details");
+    box.open=Boolean(this.profilesOpen);box.ontoggle=()=>{this.profilesOpen=box.open;};
+    this.element(box,"summary",this.t("Motocykly · nastavení","Motorcycles · settings"));
+    const data=structuredClone(pdata);
+    const status=this.element(box,"div");
+    const save=async()=>{
+      try{await this._hass.callWS({type:"wondershift_view/vehicle_profiles",data});status.textContent=this.t("Uloženo","Saved");}
+      catch(e){status.textContent=e.message||this.t("Nelze uložit","Save failed");}
+    };
+    const sel=this.element(box,"select");this.element(sel,"option",this.t("Nový motocykl","New motorcycle")).value="";
+    for(const p of data.profiles)this.element(sel,"option",p.name).value=p.id;
+    const form=this.element(box,"div");
+    const input=(parent,label,type="text",value="")=>{
+      const l=this.element(parent,"label",label+" ");const i=this.element(l,"input");i.type=type;i.value=value;return i;
+    };
+    const show=()=>{
+      form.replaceChildren();
+      const p=data.profiles.find(p=>p.id===sel.value);
+      const n=input(form,this.t("Název","Name"),"text",p?.name||"");
+      const v=input(form,"VIN","text",p?.vin||"");
+      const vins=this.element(form,"select");this.element(vins,"option",this.t("VIN ze záznamu","VIN from rides")).value="";
+      for(const vin of [...new Set(rides.flatMap(r=>r.vehicle_vins||[]))].sort())this.element(vins,"option",vin).value=vin;
+      vins.onchange=()=>{if(vins.value)v.value=vins.value;};
+      this.element(form,"button",this.t("Uložit profil","Save profile")).onclick=()=>{
+        if(!n.value.trim())return;
+        if(p){p.name=n.value.trim();p.vin=v.value.trim();}
+        else {
+          const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+          data.profiles.push({id,name:n.value.trim(),vin:v.value.trim(),assignments:[]});
+          this.profileEditId=id;
+        }
+        save();
+      };
+      if(!p)return;
+      const history=this.element(form,"details");this.element(history,"summary",this.t("Historie přiřazení Bridge","Bridge assignment history"));
+      const local=iso=>{const d=new Date(iso);return Number.isFinite(+d)?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16):"";};
+      for(const a of p.assignments){
+        const row=this.element(history,"div",a.mac+" ");
+        const from=input(row,this.t("Od","From"),"datetime-local",local(a.from));
+        const to=input(row,this.t("Do","To"),"datetime-local",local(a.to));
+        this.element(row,"button",this.t("Uložit dobu","Save interval")).onclick=()=>{
+          if(!from.value)return;a.from=new Date(from.value).toISOString();a.to=to.value?new Date(to.value).toISOString():"";save();
+        };
+        this.element(row,"button",this.t("Odstranit","Remove")).onclick=()=>{if(confirm(this.t("Odstranit přiřazení?","Remove assignment?"))){p.assignments=p.assignments.filter(x=>x!==a);save();}};
+      }
+      const mac=input(history,this.t("Identifikátor Bridge (MAC)","Bridge identifier (MAC)"));
+      const known=this.element(history,"select");this.element(known,"option",this.t("Vybrat zařízení","Select device")).value="";
+      const ids=new Set(rides.flatMap(r=>r.source_identifiers||[]));
+      for(const d of Object.values(this._hass.devices||{})){
+        for(const x of d.identifiers||[]){
+          const m=/^wondershift-([0-9a-f]{12})$/i.exec(x[1]||"");if(m)ids.add(m[1].toLowerCase());
+        }
+        const m=/^wondershift bridge[ ·_-]+([0-9a-f]{12})$/i.exec(d.name||"");if(m)ids.add(m[1].toLowerCase());
+      }
+      for(const id of [...ids].sort())this.element(known,"option",id).value=id;
+      known.onchange=()=>{if(known.value)mac.value=known.value;};
+      const start=input(history,this.t("Platí od","Valid from"),"datetime-local",local(new Date()));
+      this.element(history,"button",this.t("Přiřadit Bridge","Assign Bridge")).onclick=()=>{
+        if(!mac.value||!start.value)return;
+        const id=mac.value.toLowerCase().replace(/[:-]/g,""), at=new Date(start.value).toISOString();
+        for(const other of data.profiles)for(const a of other.assignments||[])if(a.mac===id&&!a.to&&Date.parse(a.from)<Date.parse(at))a.to=at;
+        p.assignments.push({mac:id,from:at,to:""});save();
+      };
+    };
+    sel.value=this.profileEditId||"";if(sel.selectedIndex<0)sel.value="";
+    sel.onchange=()=>{this.profileEditId=sel.value;show();};show();
   }
 
   periodChart(rides) {
@@ -751,7 +878,24 @@ class WonderShiftViewCard extends HTMLElement {
     this.element(this.body, "strong", summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : this.state.state);
     this.element(this.body, "div", `${this.display(summary.distance_km, "km")} (${summary.distance_source || "—"}) · ${this.duration(summary.duration_s)}`);
     this.element(this.body, "div", `GPS ${this.display(summary.distance_gps_km, "km")} · Odometr ${this.display(summary.odo_start_km, "km")} → ${this.display(summary.odo_end_km, "km")}`);
-    const identity = this.rideIdentity(summary);
+    const ride={...summary,id:this.state.state};
+    if(this._hass.user?.is_admin) linksPanel(this.body,this._hass,ride,this._hass.states["sensor.wondershift_view_kniha_jizd"]?.attributes?.rides||[],()=>{},(a,b)=>this.t(a,b));
+    if(this.state.attributes.linked_sources?.length)this.element(this.body,"div",this.t("Doplněno z: ","Linked from: ")+this.state.attributes.linked_sources.join(" · "));
+    const identity = this.rideIdentity(ride);
+    const pdata=profileData(this._hass);
+    if(this._hass.user?.is_admin && pdata.profiles.length){
+      const label=this.element(this.body,"label",this.t("Přiřadit jízdu","Assign ride")+" ");
+      const select=this.element(label,"select");
+      this.element(select,"option",this.t("Automaticky","Automatic")).value="";
+      for(const p of pdata.profiles)this.element(select,"option",p.name).value=p.id;
+      select.value=pdata.overrides?.[ride.id]||"";
+      const error=this.element(label,"span");
+      select.onchange=async()=>{
+        const data=structuredClone(pdata);
+        if(select.value)data.overrides[ride.id]=select.value;else delete data.overrides[ride.id];
+        try{await this._hass.callWS({type:"wondershift_view/vehicle_profiles",data});}catch(e){error.textContent=e.message;}
+      };
+    }
     if (identity) this.element(this.body, "div", identity);
     const attributes = this.state.attributes;
     if (attributes.name) this.element(this.body, "strong", `${attributes.name} · Upravená`);
@@ -779,29 +923,56 @@ class WonderShiftViewCard extends HTMLElement {
       .map(item => ({points: item.geometry.coordinates, color: "#0277bd"}));
     const markers = features.filter(item => item.properties.kind !== "track");
     const charts = this.state.attributes.charts || {};
-    const graphOptions = [["can", "Rychlost CAN", "km/h"], ["gps", "Rychlost GPS", "km/h"],
-      ["rpm", "Otáčky", "ot/min"], ["elevation", "Nadmořská výška", "m"]];
+    const parameterSeries=attributes.parameter_series||{};
+    const meta=attributes.parameters||{};
+    const speedLabel=this.element(this.body,"label",this.t("Rychlost","Speed")+" ");
+    const speedMode=this.element(speedLabel,"select");
+    for(const [id,label] of [["auto",this.t("Automaticky (CAN → GPS)","Automatic (CAN → GPS)")],["can","CAN"],["gps","GPS"],["both",this.t("Porovnání CAN/GPS","Compare CAN/GPS")]])
+      this.element(speedMode,"option",label).value=id;
+    speedMode.value=localStorage.getItem("wondershift-speed")||"auto";
+    speedMode.onchange=()=>{localStorage.setItem("wondershift-speed",speedMode.value);this.render();};
+    const speedKeys=speedMode.value==="both"?["can","gps"]:speedMode.value==="auto"?["speed_auto"]: [speedMode.value];
+    const speedSeries={...charts,...parameterSeries};
+    if(!speedSeries.speed_auto?.length) speedSeries.speed_auto=charts.can?.length?charts.can:charts.gps;
+    const graphOptions=[
+        ...speedKeys.map(k=>[k,meta[k]?.label||(k==="speed_auto"?this.t("Rychlost CAN / GPS","Speed CAN / GPS"):k==="can"?this.t("Rychlost CAN","Speed CAN"):this.t("Rychlost GPS","Speed GPS")),"km/h"]),
+        ["rpm",this.t("Otáčky","RPM"),"rpm"],
+        ["height",meta.height?.label||this.t("Nadmořská výška","Elevation"),"m"],
+        ...Object.entries(meta).filter(([k])=>!["can","gps","speed_auto","rpm","height"].includes(k)).map(([k,v])=>[k,v.label,v.unit])];
+    if(!speedSeries.height?.length && charts.elevation?.length) graphOptions.push(["elevation",this.t("Nadmořská výška","Elevation"),"m"]);
+    const selectedSpeed= speedKeys.flatMap(k=>speedSeries[k]||[]);
+    if(selectedSpeed.length) this.element(this.body,"div",this.t("Max. rychlost","Max speed")+" · "+this.display(selectedSpeed.reduce((m,p)=>Math.max(m,p[1]),-Infinity),"km/h"));
     const choice = (parent, key, label, defaultValue, update) => {
       const row = this.element(parent, "label");
       const input = this.element(row, "input");
       input.type = "checkbox";
       const storageKey = `wondershift-analysis-${key}`;
-      input.checked = (sessionStorage.getItem(storageKey) ?? String(defaultValue)) === "true";
-      row.append(label);
+      input.checked = (localStorage.getItem(storageKey) ?? String(defaultValue)) === "true";
+      row.append(this.t(label,Object.hasOwn(UI_EN,label)?UI_EN[label]:label));
       input.onchange = () => {
-        sessionStorage.setItem(storageKey, String(input.checked));
+        localStorage.setItem(storageKey, String(input.checked));
         update();
       };
       return input;
     };
-    const mapControls = this.element(this.body, "fieldset");
-    this.element(mapControls, "legend", "Značky na mapě");
+    const mapDetails=this.element(this.body,"details");
+    this.element(mapDetails,"summary",this.t("Vybrat značky na mapě","Select map markers"));
+    const mapControls = this.element(mapDetails, "fieldset");
     const map = this.element(this.body, "div");
     map.addEventListener("wondershift-map-ready", event => { map.exportMap = event.detail; });
     const selectedMarkers = new Map();
     const visibleMarkers = () => markers.filter(item => selectedMarkers.get(item.properties.kind)?.checked);
     const samples = this.state.attributes.route_points || [];
+    if(summary.has_timestamps && samples.some(p=>p[2])){
+      const open=this.element(this.body,"button","3D Replay");
+      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.47");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+    }
     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples);
+    for(const key of ["min_speed_can","max_speed_can","min_speed_gps","max_speed_gps","min_param:speed_auto","max_param:speed_auto"]){
+      const auto=key.endsWith("speed_auto");
+      if((speedMode.value==="both"&&!auto)||(speedMode.value==="auto"&&auto)||(["can","gps"].includes(speedMode.value)&&key.endsWith("_"+speedMode.value))) continue;
+      const i=markers.findIndex(m=>m.properties.kind===key);if(i>=0)markers.splice(i,1);
+    }
     for (const {properties} of markers) {
       const kind = properties.kind;
       if (!selectedMarkers.has(kind)) {
@@ -854,20 +1025,30 @@ class WonderShiftViewCard extends HTMLElement {
         };
       }
     }
-    const graphControls = this.element(this.body, "fieldset");
-    this.element(graphControls, "legend", "Grafy");
+    const graphDetails=this.element(this.body,"details");
+    this.element(graphDetails,"summary",this.t("Vybrat parametry grafů","Select chart parameters"));
+    const graphControls = this.element(graphDetails, "fieldset");
     const graphPanel = this.element(this.body, "div");
     const selectedGraphs = new Map();
-    const drawGraphs = () => this.drawGraphs(graphPanel, charts, summary,
-      graphOptions.filter(([key]) => selectedGraphs.get(key)?.checked));
+    let seek=()=>{};
+    const chosenGraphs=()=>graphOptions.filter(([key])=>selectedGraphs.get(key)?.checked);
+    const drawGraphs = () => {this.drawGraphs(graphPanel, speedSeries, summary,chosenGraphs(), t=>seek(t));this.replayRefresh?.();};
     for (const [key, label] of graphOptions) {
-      if (charts[key]?.length) selectedGraphs.set(key, choice(graphControls, `graph-${key}`, label, true, drawGraphs));
+      if (speedSeries[key]?.length) selectedGraphs.set(key, choice(graphControls, `graph-${key}`, label, ["can","gps","speed_auto","rpm","height","elevation"].includes(key), drawGraphs));
     }
-    graphControls.hidden = selectedGraphs.size === 0;
+    graphDetails.hidden = selectedGraphs.size === 0;
     drawGraphs();
+    seek=this.replay(map,graphPanel,summary,samples,speedSeries,chosenGraphs);
   }
 
-  drawGraphs(panel, charts, summary, options) {
+  sampleGap(series) {
+    const gaps=[];
+    for(let i=1;i<(series?.length||0);i++){const d=series[i][0]-series[i-1][0];if(d>0)gaps.push(d);}
+    gaps.sort((a,b)=>a-b);
+    return Math.max(10,Math.min(120,(gaps[Math.floor(gaps.length/2)]||0)*3));
+  }
+
+  drawGraphs(panel, charts, summary, options, seek) {
     panel.replaceChildren();
     for (const [key, label, unit] of options) {
       if (key === "elevation") {
@@ -876,10 +1057,16 @@ class WonderShiftViewCard extends HTMLElement {
       }
       const series = charts[key];
       if (!series?.length) continue;
-      const max = series.reduce((peak, point) => Math.max(peak, point[1]), 0);
+      const max = series.reduce((peak, point) => Math.max(peak, point[1]), -Infinity);
+      const min = series.reduce((peak, point) => Math.min(peak, point[1]), Infinity);
       this.element(panel, "strong", `${label} · max. ${this.display(unit === "km/h" ? Math.round(max) : max, unit)}`);
       const duration = Math.max(1, summary.duration_s || 0, series.at(-1)[0]);
-      this.lineChart(panel, [series], label, "min", unit, duration, 0, Math.max(1, max), 60);
+      const segments=[], gap=this.sampleGap(series);
+      for(const point of series){
+        if(!segments.length||point[0]-segments.at(-1).at(-1)[0]>gap)segments.push([]);
+        segments.at(-1).push(point);
+      }
+      this.lineChart(panel, segments, label, "min", unit, duration, Math.min(0,min), Math.max(1, max), 60, seek);
     }
   }
 
@@ -902,7 +1089,7 @@ class WonderShiftViewCard extends HTMLElement {
       low - padding, high + padding);
   }
 
-  lineChart(panel, segments, label, xUnit, yUnit, end, low, high, xDivisor = 1) {
+  lineChart(panel, segments, label, xUnit, yUnit, end, low, high, xDivisor = 1, seek = null) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", `${label} (${yUnit}), vodorovná osa ${xUnit}`);
@@ -953,7 +1140,57 @@ class WonderShiftViewCard extends HTMLElement {
           "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke"});
       }
     }
+    if(seek){
+      const cursor=node(plot,"line",{x1:0,x2:0,y1:0,y2:140,stroke:"#e09b32","stroke-width":2,"vector-effect":"non-scaling-stroke"});
+      cursor.dataset.replayDuration=String(end);
+      plot.addEventListener("click",event=>{const rect=plot.getBoundingClientRect();if(rect.width)seek(Math.max(0,Math.min(end,(event.clientX-rect.left)/rect.width*end)));});
+      plot.style.cursor="crosshair";
+    }
   }
+
+  replay(map,panel,summary,samples,series,chosen) {
+    const start=Date.parse(summary.start_at),duration=summary.duration_s;
+    if(!Number.isFinite(start)||!Number.isFinite(duration)||duration<=0) return ()=>{};
+    const points=samples.filter(p=>Number.isFinite(Date.parse(p[2]))).map(p=>[(Date.parse(p[2])-start)/1000,p]).sort((a,b)=>a[0]-b[0]);
+    const box=document.createElement("div");box.className="filters";map.after(box);
+    const play=this.element(box,"button",this.t("Přehrát","Play"));
+    const slider=this.element(box,"input");slider.type="range";slider.min="0";slider.max=String(duration);slider.step="0.1";slider.value="0";slider.style.flex="1";slider.setAttribute("aria-label",this.t("Čas jízdy","Ride time"));
+    const speed=this.element(box,"select");for(const rate of [.25,.5,1,2,5,10,30])this.element(speed,"option",rate+"×").value=String(rate);speed.value="1";
+    const clock=this.element(box,"span"), values=this.element(box,"div");values.style.flexBasis="100%";
+    let timer=null,at=0,last=0;
+    const tolerances=new Map([points,...Object.values(series).filter(Array.isArray)].map(list=>[list,this.sampleGap(list)/2]));
+    const nearest=(list,t)=>{
+      if(!list?.length)return null;
+      let lo=0,hi=list.length;
+      while(lo<hi){const mid=(lo+hi)>>1;if(list[mid][0]<=t)lo=mid+1;else hi=mid;}
+      const a=list[Math.max(0,lo-1)], b=list[Math.min(list.length-1,lo)];
+      const result=Math.abs(a[0]-t)<=Math.abs(b[0]-t)?a:b;
+      return Math.abs(result[0]-t)<=(tolerances.get(list)||5)?result:null;
+    };
+    const stop=()=>{if(timer!==null)clearInterval(timer);timer=null;play.textContent=this.t("Přehrát","Play");};
+    const update=(t)=>{
+      at=Math.max(0,Math.min(duration,t));slider.value=String(at);clock.textContent=new Date(start+at*1000).toLocaleTimeString();
+      values.textContent=chosen().filter(([key])=>key!=="elevation").map(([key,label,unit])=>{
+        const sample=nearest(series[key],at);const source=key==="speed_auto"&&sample?(nearest(series.can,sample[0])?.[0]===sample[0]?" (CAN)":" (GPS)"):"";
+        return label+": "+this.display(sample?.[1],unit)+source;
+      }).join(" · ");
+      for(const cursor of panel.querySelectorAll("[data-replay-duration]")){
+        const x=1000*at/Number(cursor.dataset.replayDuration);cursor.setAttribute("x1",x);cursor.setAttribute("x2",x);
+      }
+      const row=nearest(points,at)?.[1];
+      map.exportMap?.getContainer().dispatchEvent(new CustomEvent("wondershift-replay-position",{detail:row?[row[1],row[0]]:null}));
+    };
+    slider.oninput=()=>{stop();update(Number(slider.value));};
+    play.onclick=()=>{if(timer!==null){stop();return;}if(at>=duration)update(0);last=performance.now();play.textContent=this.t("Pauza","Pause");timer=setInterval(()=>{if(!box.isConnected){stop();return;}const now=performance.now();update(at+(now-last)*Number(speed.value)/1000);last=now;if(at>=duration)stop();},100);};
+    map.addEventListener("wondershift-map-ready",()=>update(at));
+    map.addEventListener("wondershift-seek",e=>{const t=Date.parse(e.detail);if(Number.isFinite(t)){stop();update((t-start)/1000);}});
+    this.replayStop=()=>{stop();this.replayRefresh=null;};
+    this.replayRefresh=()=>update(at);
+    update(0);
+    return t=>{stop();update(t);};
+  }
+
+  disconnectedCallback(){this.replayStop?.();this.stop3d?.();}
 
   static getStubConfig() { return {mode: "book"}; }
 

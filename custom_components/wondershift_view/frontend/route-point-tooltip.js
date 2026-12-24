@@ -24,6 +24,12 @@ export default function (L, Plugin) {
 
     renderMap() {
       if (this.tooltip) return;
+      this.replayPosition = event => {
+        if(!event.detail){this.replayMarker?.remove();this.replayMarker=null;return;}
+        if(!this.replayMarker)this.replayMarker=L.circleMarker(event.detail,{radius:8,color:"#fff",weight:2,fillColor:"#e09b32",fillOpacity:1,interactive:false}).addTo(this.map);
+        else this.replayMarker.setLatLng(event.detail);
+      };
+      this.map.getContainer().addEventListener("wondershift-replay-position",this.replayPosition);
       this.map.getContainer().dispatchEvent(new CustomEvent("wondershift-map-ready", {
         bubbles: true, composed: true, detail: this.map,
       }));
@@ -96,6 +102,7 @@ export default function (L, Plugin) {
         return;
       }
       const [lon, lat, time, canSpeed, gpsSpeed, height, editorPoint] = this.points[bestIndex];
+      if(event.type==="click"&&time)this.map.getContainer().dispatchEvent(new CustomEvent("wondershift-seek",{detail:time,bubbles:true,composed:true}));
       const content = document.createElement("div");
       const lines = [];
       if (editorPoint) {
@@ -122,6 +129,8 @@ export default function (L, Plugin) {
     }
 
     destroy() {
+      this.map.getContainer().removeEventListener("wondershift-replay-position",this.replayPosition);
+      this.replayMarker?.remove();
       this.map.off("layeradd", this.onLayerAdded, this);
       this.map.off("mousemove click", this.showPoint, this);
       this.map.off("mouseout movestart zoomstart", this.hidePoint, this);

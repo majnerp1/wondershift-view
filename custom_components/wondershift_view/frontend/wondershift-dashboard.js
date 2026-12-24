@@ -1,3 +1,4 @@
+import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.47";
 /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
@@ -132,7 +133,7 @@ export function generateDashboard(config,hass) {
   const bridges=ds.filter(d=>d.kind==="bridge");
   const online=[];
   const trackers=controls.map(selectedMap).filter(Boolean);
-  if(trackers.length) online.push(section([heading(w.position),...mapCard(trackers)]));
+  if(trackers.length) online.push(section([heading(w.position),...(config.shared_online_map?[{type:"custom:wondershift-view-card",mode:"online",tracker_ids:trackers.map(e=>e.entity_id),map_card:{...DEFAULT_MAP,...config.map_card,base_maps:[...(config.map_card?.base_maps||[]),...DEFAULT_MAP.base_maps]}}]:mapCard(trackers))]));
   // Control má pro spárovanou plnou identitu přednost v přehledu. Žádné párování pouze podle krátkého suffixu.
   for(const d of ds) {
     const chosen=primary(d);
@@ -152,8 +153,8 @@ export function generateDashboard(config,hass) {
   }
   if(!online.length) online.push(section([empty(w.empty)]));
   const groupView=(list,title,path,icon)=>view(title,path,icon,list.length?list.map(d=>section([heading(d.name),nav(d,base),...detailCards(d,w)])):[section([empty(w.empty)])]);
-  const book={type:"custom:wondershift-view-card",mode:"book",grid_options:{columns:"full"},detail_path:base+"/analize",map_card:config.map_card||DEFAULT_MAP,vehicles:config.vehicles||{}};
-  const analysis={type:"custom:wondershift-view-card",mode:"detail",grid_options:{columns:"full"},book_path:base+"/prehled-jizd",map_card:config.map_card||DEFAULT_MAP,vehicles:config.vehicles||{}};
+  const book={type:"custom:wondershift-view-card",mode:"book",grid_options:{columns:"full"},detail_path:base+"/analize",map_card:{...DEFAULT_MAP,...config.map_card,base_maps:[...(config.map_card?.base_maps||[]),...DEFAULT_MAP.base_maps]},vehicles:config.vehicles||{}};
+  const analysis={type:"custom:wondershift-view-card",mode:"detail",grid_options:{columns:"full"},book_path:base+"/prehled-jizd",map_card:{...DEFAULT_MAP,...config.map_card,base_maps:[...(config.map_card?.base_maps||[]),...DEFAULT_MAP.base_maps]},vehicles:config.vehicles||{}};
   return {title:config.title||"WonderShift View",views:[
     view(w.online,"online","mdi:speedometer",online),
     view(w.book,"prehled-jizd","mdi:clipboard-list-outline",[section([book])],{max_columns:1}),
@@ -186,8 +187,10 @@ export function generateSection(config,hass) {
   if(!["all","bridge","control"].includes(source) || !group || !["entities","tiles","map"].includes(display))
     return section([empty(hass.language?.startsWith("cs")?"Neplatné nastavení sekce WonderShift.":"Invalid WonderShift section configuration.")]);
   const include=parsePatterns(config.include),exclude=parsePatterns(config.exclude);
-  const allow=e=>(!include.length || include.some(p=>match(p,e.entity_id))) && !exclude.some(p=>match(p,e.entity_id));
-  const devices=collectDevices(hass,config).filter(d=>source==="all"||d.kind===source);
+  const selectedIds=Array.isArray(config.entity_ids)?config.entity_ids:[];
+  const allow=e=>(!selectedIds.length||selectedIds.includes(e.entity_id))&&(!include.length || include.some(p=>match(p,e.entity_id))) && !exclude.some(p=>match(p,e.entity_id));
+  const devices=collectDevices(hass,config).filter(d=>(source==="all"||d.kind===source)&&
+    (!config.profile_id||deviceProfile(d,hass,profileData(hass))?.id===config.profile_id));
   if(config.title) cards.push(heading(String(config.title)));
   let found=0;
   for(const d of devices) {
@@ -273,9 +276,15 @@ if(typeof customElements!=="undefined") {
       const options=collectDevices(this._hass).map(d=>[d.id,d.name+" ("+d.kind+")"]);
       for(const id of selected) if(!options.some(x=>x[0]===id)) options.push([id,id]);
       this.form.hass=this._hass;
+      const profiles=profileData(this._hass).profiles.map(p=>[p.id,p.name]);
+      if(this._config.profile_id&&!profiles.some(p=>p[0]===this._config.profile_id))profiles.push([this._config.profile_id,this._config.profile_id]);
+      const entityOptions=collectDevices(this._hass,this._config).flatMap(d=>Object.values(d.groups).flat().map(e=>[e.entity_id,(this._hass.states?.[e.entity_id]?.attributes?.friendly_name||e.original_name||e.name||e.entity_id)+" · "+d.name]));
+      for(const id of this._config.entity_ids||[])if(!entityOptions.some(x=>x[0]===id))entityOptions.push([id,id]);
       this.form.schema=[
         {name:"source",selector:opts([["all",cs?"Všechny zdroje":"All sources"],["bridge","Bridge"],["control","Control"]])},
         {name:"device_ids",selector:opts(options,true)},
+        {name:"profile_id",selector:opts([["",cs?"Všechny motocykly":"All motorcycles"],...profiles])},
+        {name:"entity_ids",selector:opts(entityOptions,true)},
         {name:"group",selector:opts([["telemetry",w.tele],["diagnostics",w.system],["controls",w.state],["location",w.position],["saved",w.saved],["other",w.other],["all",cs?"Vše":"All"]])},
         {name:"display",selector:opts([["entities",cs?"Seznam entit":"Entities"],["tiles",cs?"Dlaždice":"Tiles"],["map",w.map]])},
         {name:"title",selector:{text:{}}},
@@ -284,10 +293,10 @@ if(typeof customElements!=="undefined") {
         {name:"include",selector:{text:{}}},
         {name:"exclude",selector:{text:{}}},
       ];
-      const labels=cs?{source:"Zdroj",device_ids:"Zařízení (prázdné = všechna)",group:"Skupina parametrů",display:"Zobrazení",title:"Vlastní nadpis",show_device_heading:"Nadpis zařízení",availability:"Nedostupné hodnoty",include:"Pouze entity (vzory, oddělené čárkou)",exclude:"Vynechat entity (vzory, oddělené čárkou)"}:
-        {source:"Source",device_ids:"Devices (empty = all)",group:"Parameter group",display:"Display",title:"Custom title",show_device_heading:"Device heading",availability:"Unavailable values",include:"Include entities (comma-separated patterns)",exclude:"Exclude entities (comma-separated patterns)"};
+      const labels=cs?{profile_id:"Motocykl",entity_ids:"Vybrat parametry (prázdné = vše)",source:"Zdroj",device_ids:"Zařízení (prázdné = všechna)",group:"Skupina parametrů",display:"Zobrazení",title:"Vlastní nadpis",show_device_heading:"Nadpis zařízení",availability:"Nedostupné hodnoty",include:"Pouze entity (vzory, oddělené čárkou)",exclude:"Vynechat entity (vzory, oddělené čárkou)"}:
+        {profile_id:"Motorcycle",entity_ids:"Select parameters (empty = all)",source:"Source",device_ids:"Devices (empty = all)",group:"Parameter group",display:"Display",title:"Custom title",show_device_heading:"Device heading",availability:"Unavailable values",include:"Include entities (comma-separated patterns)",exclude:"Exclude entities (comma-separated patterns)"};
       this.form.computeLabel=field=>labels[field.name]||field.name;
-      this.form.data={source:this._config.source||"all",device_ids:selected,group:this._config.group||"telemetry",
+      this.form.data={profile_id:this._config.profile_id||"",entity_ids:this._config.entity_ids||[],source:this._config.source||"all",device_ids:selected,group:this._config.group||"telemetry",
         display:this._config.display||"entities",title:this._config.title||"",show_device_heading:this._config.show_device_heading!==false,
         availability:this._config.show_unavailable===true?"yes":this._config.show_unavailable===false?"no":"auto",
         include:parsePatterns(this._config.include).join(", "),exclude:parsePatterns(this._config.exclude).join(", ")};
@@ -296,7 +305,7 @@ if(typeof customElements!=="undefined") {
       if(!event.detail?.value || !this._config) return;
       event.stopPropagation();
       const value=event.detail.value, next={...this._config};
-      for(const k of ["source","device_ids","group","display","title","show_device_heading"]) {
+      for(const k of ["source","device_ids","profile_id","entity_ids","group","display","title","show_device_heading"]) {
         if(k in value) next[k]=value[k];
       }
       for(const k of ["include","exclude"]) if(k in value) next[k]=parsePatterns(value[k]);
@@ -318,7 +327,9 @@ if(typeof customElements!=="undefined") {
     connectedCallback(){this.rebuild();}
     disconnectedCallback(){this._generation=(this._generation||0)+1;this._building=false;}
     set hass(hass) {
-      const registryChanged=!this._hass || this._hass.devices!==hass.devices || this._hass.entities!==hass.entities || this._hass.language!==hass.language;
+      const fingerprint=this._config?.profile_id?JSON.stringify(collectDevices(hass,this._config).map(d=>[d.id,deviceProfile(d,hass,profileData(hass))?.id])):"";
+      const registryChanged=!this._hass || this._hass.devices!==hass.devices || this._hass.entities!==hass.entities || this._hass.language!==hass.language || this._profileFingerprint!==fingerprint;
+      this._profileFingerprint=fingerprint;
       this._hass=hass;
       if(this._card) this._card.hass=hass;
       if(registryChanged || (!this._attempted&&!this._building)) this.rebuild();

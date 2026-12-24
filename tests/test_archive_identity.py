@@ -30,6 +30,7 @@ class TestRide(unittest.TestCase):
             new=read_ride(b,timezone.utc,detail=True)
             self.assertEqual(new["summary"].pop("vehicle_vins"),["ABC1234"])
             self.assertNotIn("bridge_macs",new["summary"])
+            self.assertEqual(new["summary"].pop("source_identifiers"),["1234567890ab"])
             self.assertEqual(new["summary"].pop("vin_sources"),["CAN"])
             self.assertEqual(new,old)
             self.assertEqual(read_ride(a,timezone.utc,geometry_only=True),read_ride(b,timezone.utc,geometry_only=True))
@@ -63,7 +64,7 @@ class TestRide(unittest.TestCase):
             self.assertEqual(rides[0]["vehicle_vins"],["ABC1234"])
             self.assertNotIn("bridge_macs",archive.detail("ride")["summary"])
             with archive.connect() as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
 
     def test_strip_legacy_mac_without_rescan(self):
         with tempfile.TemporaryDirectory() as work:
