@@ -1,7 +1,7 @@
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.47";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.47";
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.47";
-import { rideColor } from "./route-map.js?v=0.1.47";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.48";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.48";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.48";
+import { rideColor } from "./route-map.js?v=0.1.48";
 
 const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
 
@@ -162,7 +162,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.47", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.1.48", import.meta.url).href,
             options: {points: routePoints, labels: pointLabels, overview},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -965,7 +965,7 @@ class WonderShiftViewCard extends HTMLElement {
     const samples = this.state.attributes.route_points || [];
     if(summary.has_timestamps && samples.some(p=>p[2])){
       const open=this.element(this.body,"button","3D Replay");
-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.47");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.48");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
     }
     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples);
     for(const key of ["min_speed_can","max_speed_can","min_speed_gps","max_speed_gps","min_param:speed_auto","max_param:speed_auto"]){

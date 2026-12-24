@@ -23,32 +23,61 @@ export function settingsPanel(parent,hass,config,updated,t){
     try{
       let state=await settingsRequest(hass);const rows=structuredClone(state.maps||[]);
       const form=el(body,"div");
+      // Každý label a jeho vstup jsou jeden nerozdělitelný blok.
+      // Mřížka se na úzkém displeji sama změní na jediný sloupec.
+      form.style.cssText="display:grid;gap:12px;max-width:760px;margin-top:8px;min-width:0";
+      status.setAttribute("role","status");status.style.cssText="overflow-wrap:anywhere";
       const show=()=>{
         form.replaceChildren();
-        const sel=el(form,"select");el(sel,"option",t("Nový zdroj","New source")).value="-1";
+        const picker=el(form,"label");picker.style.cssText="display:grid;gap:4px;min-width:0";
+        el(picker,"span",t("Mapový zdroj","Map source"));
+        const sel=el(picker,"select");sel.style.cssText="width:100%;min-width:0;box-sizing:border-box";
+        el(sel,"option",t("Nový zdroj","New source")).value="-1";
         rows.forEach((s,i)=>el(sel,"option",s.name).value=String(i));
         const editor=el(form,"div");
+        editor.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;min-width:0";
         const edit=()=>{
           editor.replaceChildren();let index=Number(sel.value);const row=rows[index]||{type:"xyz",enabled:true};
-          const fields={};
-          for(const [key,label] of [["name",t("Název","Name")],["type",t("Typ","Type")],["url","URL ({api_key})"],["layers",t("Vrstva WMS","WMS layer")],["api_key","API key"],["attribution",t("Zdroj dat","Attribution")],["infourl",t("Podmínky / info","Terms / info")]]){
-            const wrap=el(editor,"label",label+" ");const input=el(wrap,key==="type"?"select":"input");
-            if(key==="type")for(const type of ["xyz","wmts","wms","google"])el(input,"option",type.toUpperCase()).value=type;
-            if(key==="api_key")input.type="password";
+          const fields={},groups={};
+          for(const [key,label] of [["name",t("Název","Name")],["type",t("Typ","Type")],["url","URL ({api_key})"],["layers",t("Vrstva WMS","WMS layer")],["api_key",t("API klíč","API key")],["attribution",t("Zdroj dat / atribuce","Attribution")],["infourl",t("Podmínky / info","Terms / info")]]){
+            const wrap=el(editor,"label");groups[key]=wrap;
+            wrap.style.cssText="display:grid;gap:4px;min-width:0;align-content:start";
+            if(["url","api_key","attribution","infourl","layers"].includes(key))wrap.style.gridColumn="1 / -1";
+            el(wrap,"span",label);
+            const input=el(wrap,key==="type"?"select":"input");
+            input.style.cssText="width:100%;min-width:0;box-sizing:border-box";
+            if(key==="type")for(const type of ["xyz","wmts","wms","google"])el(input,"option",type==="google"?"Google 3D":type.toUpperCase()).value=type;
+            if(key==="api_key"){input.type="password";input.autocomplete="off";input.spellcheck=false;}
             input.value=row[key]|| (key==="type"?"xyz":"");fields[key]=input;
           }
+          const checks=el(editor,"div");checks.style.cssText="grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center";
           for(const [key,label] of [["enabled",t("Aktivní","Enabled")],["use_to_export",t("Export povolen licencí","Export allowed by licence")]]){
-            const wrap=el(editor,"label");const input=el(wrap,"input");input.type="checkbox";input.checked=row[key]??(key==="enabled");wrap.append(" "+label);fields[key]=input;
+            const wrap=el(checks,"label");groups[key]=wrap;wrap.style.cssText="display:inline-flex;gap:6px;align-items:center";
+            const input=el(wrap,"input");input.type="checkbox";input.checked=row[key]??(key==="enabled");el(wrap,"span",label);fields[key]=input;
           }
-          el(editor,"small",t("Klíč je mimo YAML, ne však šifrovaný. U zdrojů se zákazem se export nepovolí.","Key is outside YAML, not encrypted. Export is blocked for restricted sources."));
-          const read=()=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==="checkbox"?v.checked:v.value.trim()]));
+          const hint=el(editor,"small");hint.style.cssText="grid-column:1 / -1;line-height:1.45;overflow-wrap:anywhere";
+          const actions=el(editor,"div");actions.style.cssText="grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px;align-items:center";
+          const updateType=()=>{
+            const google=fields.type.value==="google",wms=fields.type.value==="wms";
+            for(const k of ["url","attribution","infourl"])groups[k].style.display=google?"none":"grid";
+            groups.layers.style.display=wms?"grid":"none";
+            groups.use_to_export.style.display=google?"none":"inline-flex";
+            hint.textContent=google?t("Google se používá pouze v 3D Replay; export je vypnutý. Klíč je mimo YAML, ne však šifrovaný.","Google is used only in 3D Replay; export is disabled. The key is outside YAML, but not encrypted."):
+              t("Klíč je mimo YAML, ne však šifrovaný. U zdrojů se zákazem se export nepovolí.","Key is outside YAML, not encrypted. Export is blocked for restricted sources.");
+          };
+          fields.type.onchange=updateType;updateType();
+          const read=()=>{
+            const data=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==="checkbox"?v.checked:v.value.trim()]));
+            if(data.type==="google")data.use_to_export=false;
+            return data;
+          };
           const save=async(remove=false)=>{
             const next=structuredClone(rows);if(remove)next.splice(index,1);else if(index<0)next.push(read());else next[index]=read();
             try{state=await settingsRequest(hass,"maps",{maps:next});rows.splice(0,rows.length,...state.maps);status.textContent=t("Uloženo","Saved");updated(state);show();}catch(e){status.textContent=e.message;}
           };
-          el(editor,"button",t("Uložit zdroj","Save source")).onclick=()=>save();
-          if(index>=0)el(editor,"button",t("Odstranit","Remove")).onclick=()=>save(true);
-          el(editor,"button",t("Test podkladu","Test source")).onclick=()=>{
+          el(actions,"button",t("Uložit zdroj","Save source")).onclick=()=>save();
+          if(index>=0)el(actions,"button",t("Odstranit","Remove")).onclick=()=>save(true);
+          el(actions,"button",t("Test podkladu","Test source")).onclick=()=>{
             const s=read(),url=sourceURL(s);
             if(s.type==="google"){status.textContent=t("Google vyzkoušej v 3D Replay.","Test Google in 3D Replay.");return;}
             let probe=url.replaceAll("{z}","7").replaceAll("{x}","68").replaceAll("{y}","43");

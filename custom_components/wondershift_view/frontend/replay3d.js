@@ -1,5 +1,5 @@
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {mapSources} from "./view-settings.js?v=0.1.47";
+import {mapSources} from "./view-settings.js?v=0.1.48";
 const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
 const preference="wondershift-replay3d-v1";
 const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
