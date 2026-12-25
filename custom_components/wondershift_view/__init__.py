@@ -185,7 +185,7 @@ async def async_view_settings(hass, connection, msg):
                 if action=="maps":data["maps"]=validate_maps(msg["data"]["maps"])
                 else:
                     rides=await hass.async_add_executor_job(runtime.archive.list)
-                    data["links"]=validate_links(msg["data"]["links"],rides)
+                    data["links"]=validate_links(msg["data"]["links"],rides,runtime.settings.get("links",{}))
                 await runtime.settings_store.async_save(data)
                 runtime.settings=data
                 runtime.archive.links=data["links"]

@@ -1,0 +1,416 @@
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/README.md WonderShift-View-v0.1.58/README.md
+--- WonderShift-View-v0.1.57/README.md	2026-12-25 19:31:42.820889087 +0100
++++ WonderShift-View-v0.1.58/README.md	2026-12-25 19:45:21.588655491 +0100
+@@ -1,9 +1,16 @@
+-# WonderShift View 0.1.57
++# WonderShift View 0.1.58
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.58 — rozdělení jízd a propojení FIT
++
++- Upravené jízdy zachovávají všechny původní časované parametry v rozsahu vybraných bodů (CAN, GPS, Control, Bridge, DBC, FIT), nikoli jen polohu, výšku a rychlost. Opakované souřadnice se párují postupně. Statistika a extrema se přepočítávají pro danou část.
++- Starší virtuální úpravy se automaticky znovu načtou z originálu. Zdrojové soubory ani uložený rozsah řezu se nemění.
++- Uložené propojení skrytého originálu již neblokuje propojení upravené ani jiné jízdy. Ponechá se pro případ vrácení úpravy. Značky hlavní jízdy zůstávají i při výběru polohy z FIT.
++- Výběr GPS/výšky/rychlosti se při odškrtnutí zdroje vrátí na automatiku. Sousední části, které se dotýkají pouze v bodě řezu, se nenabízejí k propojení.
++
+ ## 0.1.57 — kliknutí na čáru trasy
+ 
+ - Pomocné GeoJSON vrstvy mapy mají vypnutou výchozí akci more-info. Neotevírá se dialog neexistujícího senzoru. Vlastní značky a popisky bodů zůstávají.
+Only in WonderShift-View-v0.1.58: TEST_0_1_58.md
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/__init__.py WonderShift-View-v0.1.58/custom_components/wondershift_view/__init__.py
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/__init__.py	2026-12-25 18:32:31.863119769 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/__init__.py	2026-12-25 19:42:58.493509603 +0100
+@@ -185,7 +185,7 @@
+                 if action=="maps":data["maps"]=validate_maps(msg["data"]["maps"])
+                 else:
+                     rides=await hass.async_add_executor_job(runtime.archive.list)
+-                    data["links"]=validate_links(msg["data"]["links"],rides)
++                    data["links"]=validate_links(msg["data"]["links"],rides,runtime.settings.get("links",{}))
+                 await runtime.settings_store.async_save(data)
+                 runtime.settings=data
+                 runtime.archive.links=data["links"]
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/archive.py WonderShift-View-v0.1.58/custom_components/wondershift_view/archive.py
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/archive.py	2026-12-25 08:07:44.974225371 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/archive.py	2026-12-25 19:45:21.584367866 +0100
+@@ -97,7 +97,7 @@
+             "properties": {"kind": kind, **properties}}
+ 
+ 
+-def read_ride(path, zone, detail=False, geometry_only=False, data=None):
++def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_data=False):
+     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
+     identity = RideIdentity()
+     activity = {}
+@@ -153,7 +153,7 @@
+             elif props.get("kind") == "sample" or geom.get("type") == "Point":
+                 coord = point(coords)
+                 samples.append((timestamp(props.get("time")), coord, props))
+-                if detail and coord:
++                if detail and coord and not props.get("_telemetry_only"):
+                     if previous is not None:
+                         elevation_km += distance(previous, coord)
+                     height = number(coords[2]) if len(coords) > 2 else None
+@@ -232,6 +232,8 @@
+     segments = [line for line in segments if line]
+     if geometry_only:
+         return segments
++    if editor_data:
++        return segments, samples, identity.summary(), activity
+     times = [time for time, _, _ in samples if time]
+     fallback = re.match(r"^\d{8}-\d{6}", path.name)
+     start = min(times) if times else (
+@@ -356,6 +358,7 @@
+         self.db = db
+         self.zone = zone
+         self.links = {}
++        self._edit_summaries = {}
+ 
+     def connect(self):
+         db = sqlite3.connect(self.db)
+@@ -399,6 +402,7 @@
+                 if key not in files or rank(path)>rank(files[key]):
+                     files[key]=path
+         errors = 0
++        changed = False
+         with self.connect() as db, db:
+             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
+             recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 6
+@@ -412,13 +416,17 @@
+                 except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError, OSError, EOFError):
+                     errors += 1
+                     continue
++                changed = True
+                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
+                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
+             if files and not errors and recalculate:
+                 db.execute("PRAGMA user_version = 6")
+             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
+             if files:
++                changed = changed or bool(old.keys()-files.keys())
+                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
++        if changed:
++            self._edit_summaries.clear()
+         return self.list(), errors
+ 
+     @staticmethod
+@@ -446,14 +454,14 @@
+             rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
+                           "categories": sorted({cat for part in output["parts"] for cat in original[part["ride"]]["categories"]}),
+                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
+-                          **output["summary"],
++                          **self.edit_summary(output),
+                           **{k: sorted({v for part in output["parts"] for v in original[part["ride"]].get(k,[])})
+                              for k in ("activity_types","activity_sports","activity_sub_sports")}} for output in outputs)
+         rides = [ride for ride in rides if ride["id"] not in hidden]
+         for ride in rides:
+             ride.pop("bridge_macs", None)
+         valid_ids={r["id"] for r in rides}
+-        parents={x["id"]:k for k,spec in self.links.items() if k in valid_ids for x in spec["sources"]}
++        parents={x["id"]:k for k,spec in self.links.items() if k in valid_ids and all(x["id"] in valid_ids for x in spec["sources"]) for x in spec["sources"]}
+         for ride in rides:
+             parent=parents.get(ride["id"])
+             if parent:ride["linked_to"]=parent
+@@ -521,33 +529,85 @@
+     def editor_tracks(self, key):
+         return read_ride(self.ride_path(key), self.zone, geometry_only=True)
+ 
++    def edit_summary(self, output):
++        """Starší úpravy měly neúplný souhrn. Přepočet je pouze odvozený,
++        jednou na scan; původní JSON úprav není potřeba měnit."""
++        if output.get("summary_version") == 2:
++            return output["summary"]
++        key = output["id"]
++        if key not in self._edit_summaries:
++            try:
++                self._edit_summaries[key] = self.compose(output["parts"])["summary"]
++            except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
++                return output["summary"]
++        return self._edit_summaries[key]
++
+     def compose(self, parts):
++        """Zachová kompletní vzorky v rozsahu vybraných bodů a časů.
++        Opakované souřadnice se párují postupně, nikoli na první výskyt."""
+         features = []
+         sources = {}
+         sports=set();sub_sports=set()
++        identities=defaultdict(set)
+         for part in parts:
+             key, segment, start, end = (part[k] for k in ("ride", "segment", "start", "end"))
+             if key not in sources:
+-                source = read_ride(self.ride_path(key), self.zone, detail=True)
+-                sports.update(source["summary"].get("activity_sports",[]))
+-                sub_sports.update(source["summary"].get("activity_sub_sports",[]))
+-                points = {}
+-                for lon, lat, time, can, gps, height, *_ in source["route_points"]:
+-                    points.setdefault((lon, lat), (time, can, gps, height))
+-                sources[key] = (self.editor_tracks(key), points)
+-            lines, samples = sources[key]
++                lines, raw, identity, activity = read_ride(
++                    self.ride_path(key), self.zone, detail=True, editor_data=True)
++                ordered = sorted(raw, key=lambda row: row[0].timestamp() if row[0] else float("inf"))
++                queues = defaultdict(deque)
++                direct = {}
++                for n, (at, coord, props) in enumerate(ordered):
++                    if coord and not props.get("_telemetry_only"):
++                        if props.get("_editor_point"):
++                            direct[tuple(props["_editor_point"][1:])] = n
++                        else:
++                            queues[tuple(coord)].append(n)
++                indices = []
++                for seg, line in enumerate(lines, 1):
++                    matches=[]
++                    for idx, coord in enumerate(line, 1):
++                        queue=queues[tuple(coord)]
++                        matches.append(direct.get((seg,idx)) if direct else (queue.popleft() if queue else None))
++                    indices.append(matches)
++                sources[key] = (lines, ordered, indices, identity, activity,
++                                {idx for line in indices for idx in line if idx is not None})
++            lines, samples, indices, identity, activity, assigned = sources[key]
+             if not 0 <= segment < len(lines) or not 0 <= start < end < len(lines[segment]):
+                 raise ValueError("Neplatný rozsah bodů trasy.")
++            sports.update(activity.get("activity_sports",[]))
++            sub_sports.update(activity.get("activity_sub_sports",[]))
++            for field, values in identity.items():
++                if len(values)==1: identities[field].update(values)
+             line = lines[segment][start:end + 1]
+             features.append(feature("track", line, edit_segment=True))
+-            for index, (lon, lat) in enumerate(line, start=start):
+-                time, can, gps, height = samples.get((lon, lat), (None, None, None, None))
+-                coords = [lon, lat] if height is None else [lon, lat, height]
+-                features.append(feature("sample", coords, time=time,
+-                                        _editor_point=[key, segment + 1, index + 1], moto={"SPEED_KMH": can},
+-                                        gps={"gps_speed_mps": gps / 3.6 if gps is not None else None}))
+-        return read_ride(Path("uprava.geojson"), self.zone, detail=True,
+-                         data={"type": "FeatureCollection", "properties":summary_of(sports,sub_sports), "features": features})
++            chosen = indices[segment][start:end + 1]
++            times = [samples[idx][0] for idx in chosen if idx is not None and samples[idx][0] is not None]
++            for index, ((lon,lat),idx) in enumerate(zip(line, chosen), start=start):
++                at, _, props = samples[idx] if idx is not None else (None,None,{})
++                height=props.get("_route_height")
++                coords=[lon,lat] if height is None else [lon,lat,height]
++                copied={**props, "kind":"sample", "time":at.isoformat() if at else None,
++                        "_editor_point":[key,segment+1,index+1]}
++                copied.pop("_telemetry_only",None)
++                features.append({"type":"Feature","geometry":{"type":"Point","coordinates":coords},"properties":copied})
++            # Časované vzorky bez samostatného bodu GPS (např. CAN při výpadku).
++            # Zachováváme jen rozsah dané části. Neodhadujeme jejich polohu.
++            if times:
++                low,high=min(times),max(times)
++                for idx,(at,coord,props) in enumerate(samples):
++                    if idx in assigned or at is None or not low<=at<=high:continue
++                    geom={"type":"Point","coordinates":coord} if coord else None
++                    copied={**props,"kind":"sample","time":at.isoformat(),"_telemetry_only":True}
++                    copied.pop("_editor_point",None)
++                    features.append({"type":"Feature","geometry":geom,"properties":copied})
++        result=read_ride(Path("uprava.geojson"), self.zone, detail=True,
++                        data={"type":"FeatureCollection","properties":summary_of(sports,sub_sports),"features":features})
++        # Identita je často zapsaná pouze jednou na začátku originálu.
++        for field, values in identities.items():
++            if field not in result["summary"] and values:
++                result["summary"][field]=sorted(values)
++        return result
+ 
+     def save_edit(self, name, parts, split=False):
+         if not parts or not name.strip():
+@@ -587,7 +647,7 @@
+         edit_id = uuid4().hex
+         edits[edit_id] = {"id": edit_id, "outputs": [
+             {"id": f"edit-{edit_id}-{i}", "name": label, "parts": section,
+-             "is_remainder": not split and i > 0, "summary": self.compose(section)["summary"]}
++             "is_remainder": not split and i > 0, "summary_version": 2, "summary": self.compose(section)["summary"]}
+             for i, (label, section) in enumerate(outputs)
+         ]}
+         self.write_edits(edits)
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 19:31:42.820144275 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 19:45:21.588070069 +0100
+@@ -1,4 +1,4 @@
+-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.57";
++import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.58";
+ /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const wrap=v=>((v+180)%360+360)%360-180;
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 19:31:42.819144959 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 19:45:21.585408897 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters} from "./analysis-layout.js?v=0.1.57";
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.57";
+-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.57";
+-import {upgradedSportKey} from "./activity-labels.js?v=0.1.57";
++import {groupedParameters} from "./analysis-layout.js?v=0.1.58";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.58";
++import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.58";
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.58";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.57";
+-import {mapSources} from "./view-settings.js?v=0.1.57";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.58";
++import {mapSources} from "./view-settings.js?v=0.1.58";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/ride-export.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/ride-export.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 19:31:42.820086187 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 19:45:21.588001235 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.57";
+-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.57";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.58";
++import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.58";
+ export function download(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const link = document.createElement("a");
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-map.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/route-map.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 19:31:42.819351410 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 19:45:21.586098518 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.57";
++import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.58";
+ // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
+ export function rideColor(id) {
+   let hash = 0;
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-point-tooltip.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/route-point-tooltip.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 19:31:42.818756494 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 19:45:21.585309619 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts} from "./marker-layout.js?v=0.1.57";
+-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.57";
++import {placeCallouts} from "./marker-layout.js?v=0.1.58";
++import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.58";
+ function nearLine(points, cursor) {
+   for (let index = 0; index < points.length; index++) {
+     const start = points[Math.max(0, index - 1)];
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/view-settings.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/view-settings.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/view-settings.js	2026-12-25 18:00:49.899720053 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/view-settings.js	2026-12-25 19:45:21.584807538 +0100
+@@ -99,7 +99,7 @@
+     try{
+       const data=await settingsRequest(hass),spec=data.links?.[ride.id]||{sources:[],position:"auto"};
+       const start=Date.parse(ride.start_at),end=start+ride.duration_s*1000;
+-      const candidates=rides.filter(r=>r.id!==ride.id&&r.start_at&&r.duration_s&&((Date.parse(r.start_at)<=end&&Date.parse(r.start_at)+r.duration_s*1000>=start)||spec.sources.some(s=>s.id===r.id)));
++      const candidates=rides.filter(r=>r.id!==ride.id&&r.start_at&&r.duration_s&&((Date.parse(r.start_at)<end&&Date.parse(r.start_at)+r.duration_s*1000>start)||spec.sources.some(s=>s.id===r.id)));
+       const rows=[];
+       for(const r of candidates){
+         const wrap=el(content,"div"),check=el(wrap,"input");check.type="checkbox";const old=spec.sources.find(s=>s.id===r.id);check.checked=!!old;
+@@ -117,7 +117,8 @@
+       }
+       const status=el(content,"div");el(content,"button",t("Uložit propojení","Save links")).onclick=async()=>{
+         const sources=rows.filter(r=>r.check.checked).map(r=>({id:r.id,offset:Number(r.offset.value)}));
+-        const links={...data.links};if(sources.length)links[ride.id]={sources,position:pos.value,parameters:Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.value]))};else delete links[ride.id];
++        const sourceValue=v=>v==="main"||sources.some(s=>s.id===v)?v:"auto";
++        const links={...data.links};if(sources.length)links[ride.id]={sources,position:sourceValue(pos.value),parameters:Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,sourceValue(v.value)]))};else delete links[ride.id];
+         try{await settingsRequest(hass,"links",{links});status.textContent=t("Uloženo","Saved");refresh();}catch(e){status.textContent=e.message;}
+       };
+     }catch(e){content.textContent=e.message;loaded=false;}
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 19:31:42.820347611 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 19:45:21.588256980 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.57";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.58";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 19:31:42.819868449 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 19:45:21.587546910 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.57";
+-import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.57";
+-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.57";
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.57";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.57";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.57";
+-import { rideColor } from "./route-map.js?v=0.1.57";
++import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.58";
++import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.58";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.58";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.58";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.58";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.58";
++import { rideColor } from "./route-map.js?v=0.1.58";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -176,7 +176,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.57", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.58", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -999,7 +999,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.57");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.58");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.58/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/manifest.json	2026-12-25 19:31:42.818513087 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/manifest.json	2026-12-25 19:45:21.588366806 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.57",
++  "version": "0.1.58",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ru '--exclude=DIFF*' '--exclude=__pycache__' WonderShift-View-v0.1.57/custom_components/wondershift_view/record_links.py WonderShift-View-v0.1.58/custom_components/wondershift_view/record_links.py
+--- WonderShift-View-v0.1.57/custom_components/wondershift_view/record_links.py	2026-12-24 10:57:15.944996940 +0100
++++ WonderShift-View-v0.1.58/custom_components/wondershift_view/record_links.py	2026-12-25 19:42:58.493163982 +0100
+@@ -7,18 +7,27 @@
+     try:return datetime.fromisoformat(iso).timestamp()
+     except (TypeError,ValueError):return None
+ 
+-def validate_links(raw,rides):
++def validate_links(raw,rides,previous=None):
+     ids={r["id"]:r for r in rides}
+     if not isinstance(raw,dict) or len(raw)>10000:raise ValueError("Invalid links")
+-    result={};used=set()
+-    for primary,spec in raw.items():
++    # Skryté originály a odstraněné odvozené jízdy mohou mít uložené
++    # propojení. Nezměněná neaktivní pravidla zachováme pro případ Undo,
++    # ale nesmějí blokovat nové propojení viditelné jízdy.
++    previous=previous or {}
++    dormant={key:spec for key,spec in raw.items()
++             if key in previous and spec==previous[key] and isinstance(spec,dict)
++             and (key not in ids or any(isinstance(row,dict) and row.get("id") not in ids
++                                       for row in spec.get("sources",[])))}
++    active={key:spec for key,spec in raw.items() if key not in dormant}
++    result=dict(dormant);used=set()
++    for primary,spec in active.items():
+         if primary not in ids or not isinstance(spec,dict):raise ValueError("Unknown primary")
+         a=seconds(ids[primary].get("start_at"));duration=ids[primary].get("duration_s")
+         if a is None or not duration:raise ValueError("Missing primary time")
+         rows=[]
+         for row in spec.get("sources",[]):
+             key=row["id"];offset=float(row.get("offset",0))
+-            if key not in ids or key==primary or key in used or key in raw or not math.isfinite(offset) or abs(offset)>86400:raise ValueError("Invalid or duplicate link")
++            if key not in ids or key==primary or key in used or key in active or not math.isfinite(offset) or abs(offset)>86400:raise ValueError("Invalid or duplicate link")
+             b=seconds(ids[key].get("start_at"));length=ids[key].get("duration_s")
+             if b is None or not length or b+offset>a+duration or b+offset+length<a:raise ValueError("No time overlap")
+             rows.append({"id":key,"offset":offset});used.add(key)
+@@ -78,7 +87,10 @@
+             line.append(row[:2]);last=at
+         if len(line)>1:lines.append(line)
+         main["route_points"]=selected
+-        main["map_geojson"]["features"]=[feature("track",l) for l in lines]+[feature("start",selected[0][:2],Název="Start"),feature("finish",selected[-1][:2],Název="Cíl")]
++        # Volba jiného GPS zdroje nesmí smazat události a extrema hlavní jízdy.
++        original_markers=[m for m in main["map_geojson"]["features"]
++                          if m["properties"]["kind"] not in ("track","start","finish")]
++        main["map_geojson"]["features"]=[feature("track",l) for l in lines]+[feature("start",selected[0][:2],Název="Start"),feature("finish",selected[-1][:2],Název="Cíl")]+original_markers
+         main["summary"]["position_linked"]=True
+     timed=[(seconds(row[2])-start,row[:2]) for row in main["route_points"] if seconds(row[2]) is not None]
+     timed.sort()
+Only in WonderShift-View-v0.1.58/tests: test_edits_telemetry.py

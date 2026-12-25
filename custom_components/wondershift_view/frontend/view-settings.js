@@ -99,7 +99,7 @@ export function linksPanel(parent,hass,ride,rides,refresh,t){
     try{
       const data=await settingsRequest(hass),spec=data.links?.[ride.id]||{sources:[],position:"auto"};
       const start=Date.parse(ride.start_at),end=start+ride.duration_s*1000;
-      const candidates=rides.filter(r=>r.id!==ride.id&&r.start_at&&r.duration_s&&((Date.parse(r.start_at)<=end&&Date.parse(r.start_at)+r.duration_s*1000>=start)||spec.sources.some(s=>s.id===r.id)));
+      const candidates=rides.filter(r=>r.id!==ride.id&&r.start_at&&r.duration_s&&((Date.parse(r.start_at)<end&&Date.parse(r.start_at)+r.duration_s*1000>start)||spec.sources.some(s=>s.id===r.id)));
       const rows=[];
       for(const r of candidates){
         const wrap=el(content,"div"),check=el(wrap,"input");check.type="checkbox";const old=spec.sources.find(s=>s.id===r.id);check.checked=!!old;
@@ -117,7 +117,8 @@ export function linksPanel(parent,hass,ride,rides,refresh,t){
       }
       const status=el(content,"div");el(content,"button",t("Uložit propojení","Save links")).onclick=async()=>{
         const sources=rows.filter(r=>r.check.checked).map(r=>({id:r.id,offset:Number(r.offset.value)}));
-        const links={...data.links};if(sources.length)links[ride.id]={sources,position:pos.value,parameters:Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.value]))};else delete links[ride.id];
+        const sourceValue=v=>v==="main"||sources.some(s=>s.id===v)?v:"auto";
+        const links={...data.links};if(sources.length)links[ride.id]={sources,position:sourceValue(pos.value),parameters:Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,sourceValue(v.value)]))};else delete links[ride.id];
         try{await settingsRequest(hass,"links",{links});status.textContent=t("Uloženo","Saved");refresh();}catch(e){status.textContent=e.message;}
       };
     }catch(e){content.textContent=e.message;loaded=false;}

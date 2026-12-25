@@ -97,7 +97,7 @@ def feature(kind, coordinates, **properties):
             "properties": {"kind": kind, **properties}}
 
 
-def read_ride(path, zone, detail=False, geometry_only=False, data=None):
+def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_data=False):
     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
     identity = RideIdentity()
     activity = {}
@@ -153,7 +153,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
             elif props.get("kind") == "sample" or geom.get("type") == "Point":
                 coord = point(coords)
                 samples.append((timestamp(props.get("time")), coord, props))
-                if detail and coord:
+                if detail and coord and not props.get("_telemetry_only"):
                     if previous is not None:
                         elevation_km += distance(previous, coord)
                     height = number(coords[2]) if len(coords) > 2 else None
@@ -232,6 +232,8 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
     segments = [line for line in segments if line]
     if geometry_only:
         return segments
+    if editor_data:
+        return segments, samples, identity.summary(), activity
     times = [time for time, _, _ in samples if time]
     fallback = re.match(r"^\d{8}-\d{6}", path.name)
     start = min(times) if times else (
@@ -356,6 +358,7 @@ class Archive:
         self.db = db
         self.zone = zone
         self.links = {}
+        self._edit_summaries = {}
 
     def connect(self):
         db = sqlite3.connect(self.db)
@@ -399,6 +402,7 @@ class Archive:
                 if key not in files or rank(path)>rank(files[key]):
                     files[key]=path
         errors = 0
+        changed = False
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
             recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 6
@@ -412,13 +416,17 @@ class Archive:
                 except (ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError, OSError, EOFError):
                     errors += 1
                     continue
+                changed = True
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
             if files and not errors and recalculate:
                 db.execute("PRAGMA user_version = 6")
             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
             if files:
+                changed = changed or bool(old.keys()-files.keys())
                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
+        if changed:
+            self._edit_summaries.clear()
         return self.list(), errors
 
     @staticmethod
@@ -446,14 +454,14 @@ class Archive:
             rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
                           "categories": sorted({cat for part in output["parts"] for cat in original[part["ride"]]["categories"]}),
                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
-                          **output["summary"],
+                          **self.edit_summary(output),
                           **{k: sorted({v for part in output["parts"] for v in original[part["ride"]].get(k,[])})
                              for k in ("activity_types","activity_sports","activity_sub_sports")}} for output in outputs)
         rides = [ride for ride in rides if ride["id"] not in hidden]
         for ride in rides:
             ride.pop("bridge_macs", None)
         valid_ids={r["id"] for r in rides}
-        parents={x["id"]:k for k,spec in self.links.items() if k in valid_ids for x in spec["sources"]}
+        parents={x["id"]:k for k,spec in self.links.items() if k in valid_ids and all(x["id"] in valid_ids for x in spec["sources"]) for x in spec["sources"]}
         for ride in rides:
             parent=parents.get(ride["id"])
             if parent:ride["linked_to"]=parent
@@ -521,33 +529,85 @@ class Archive:
     def editor_tracks(self, key):
         return read_ride(self.ride_path(key), self.zone, geometry_only=True)
 
+    def edit_summary(self, output):
+        """Starší úpravy měly neúplný souhrn. Přepočet je pouze odvozený,
+        jednou na scan; původní JSON úprav není potřeba měnit."""
+        if output.get("summary_version") == 2:
+            return output["summary"]
+        key = output["id"]
+        if key not in self._edit_summaries:
+            try:
+                self._edit_summaries[key] = self.compose(output["parts"])["summary"]
+            except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, ElementTree.ParseError):
+                return output["summary"]
+        return self._edit_summaries[key]
+
     def compose(self, parts):
+        """Zachová kompletní vzorky v rozsahu vybraných bodů a časů.
+        Opakované souřadnice se párují postupně, nikoli na první výskyt."""
         features = []
         sources = {}
         sports=set();sub_sports=set()
+        identities=defaultdict(set)
         for part in parts:
             key, segment, start, end = (part[k] for k in ("ride", "segment", "start", "end"))
             if key not in sources:
-                source = read_ride(self.ride_path(key), self.zone, detail=True)
-                sports.update(source["summary"].get("activity_sports",[]))
-                sub_sports.update(source["summary"].get("activity_sub_sports",[]))
-                points = {}
-                for lon, lat, time, can, gps, height, *_ in source["route_points"]:
-                    points.setdefault((lon, lat), (time, can, gps, height))
-                sources[key] = (self.editor_tracks(key), points)
-            lines, samples = sources[key]
+                lines, raw, identity, activity = read_ride(
+                    self.ride_path(key), self.zone, detail=True, editor_data=True)
+                ordered = sorted(raw, key=lambda row: row[0].timestamp() if row[0] else float("inf"))
+                queues = defaultdict(deque)
+                direct = {}
+                for n, (at, coord, props) in enumerate(ordered):
+                    if coord and not props.get("_telemetry_only"):
+                        if props.get("_editor_point"):
+                            direct[tuple(props["_editor_point"][1:])] = n
+                        else:
+                            queues[tuple(coord)].append(n)
+                indices = []
+                for seg, line in enumerate(lines, 1):
+                    matches=[]
+                    for idx, coord in enumerate(line, 1):
+                        queue=queues[tuple(coord)]
+                        matches.append(direct.get((seg,idx)) if direct else (queue.popleft() if queue else None))
+                    indices.append(matches)
+                sources[key] = (lines, ordered, indices, identity, activity,
+                                {idx for line in indices for idx in line if idx is not None})
+            lines, samples, indices, identity, activity, assigned = sources[key]
             if not 0 <= segment < len(lines) or not 0 <= start < end < len(lines[segment]):
                 raise ValueError("Neplatný rozsah bodů trasy.")
+            sports.update(activity.get("activity_sports",[]))
+            sub_sports.update(activity.get("activity_sub_sports",[]))
+            for field, values in identity.items():
+                if len(values)==1: identities[field].update(values)
             line = lines[segment][start:end + 1]
             features.append(feature("track", line, edit_segment=True))
-            for index, (lon, lat) in enumerate(line, start=start):
-                time, can, gps, height = samples.get((lon, lat), (None, None, None, None))
-                coords = [lon, lat] if height is None else [lon, lat, height]
-                features.append(feature("sample", coords, time=time,
-                                        _editor_point=[key, segment + 1, index + 1], moto={"SPEED_KMH": can},
-                                        gps={"gps_speed_mps": gps / 3.6 if gps is not None else None}))
-        return read_ride(Path("uprava.geojson"), self.zone, detail=True,
-                         data={"type": "FeatureCollection", "properties":summary_of(sports,sub_sports), "features": features})
+            chosen = indices[segment][start:end + 1]
+            times = [samples[idx][0] for idx in chosen if idx is not None and samples[idx][0] is not None]
+            for index, ((lon,lat),idx) in enumerate(zip(line, chosen), start=start):
+                at, _, props = samples[idx] if idx is not None else (None,None,{})
+                height=props.get("_route_height")
+                coords=[lon,lat] if height is None else [lon,lat,height]
+                copied={**props, "kind":"sample", "time":at.isoformat() if at else None,
+                        "_editor_point":[key,segment+1,index+1]}
+                copied.pop("_telemetry_only",None)
+                features.append({"type":"Feature","geometry":{"type":"Point","coordinates":coords},"properties":copied})
+            # Časované vzorky bez samostatného bodu GPS (např. CAN při výpadku).
+            # Zachováváme jen rozsah dané části. Neodhadujeme jejich polohu.
+            if times:
+                low,high=min(times),max(times)
+                for idx,(at,coord,props) in enumerate(samples):
+                    if idx in assigned or at is None or not low<=at<=high:continue
+                    geom={"type":"Point","coordinates":coord} if coord else None
+                    copied={**props,"kind":"sample","time":at.isoformat(),"_telemetry_only":True}
+                    copied.pop("_editor_point",None)
+                    features.append({"type":"Feature","geometry":geom,"properties":copied})
+        result=read_ride(Path("uprava.geojson"), self.zone, detail=True,
+                        data={"type":"FeatureCollection","properties":summary_of(sports,sub_sports),"features":features})
+        # Identita je často zapsaná pouze jednou na začátku originálu.
+        for field, values in identities.items():
+            if field not in result["summary"] and values:
+                result["summary"][field]=sorted(values)
+        return result
 
     def save_edit(self, name, parts, split=False):
         if not parts or not name.strip():
@@ -587,7 +647,7 @@ class Archive:
         edit_id = uuid4().hex
         edits[edit_id] = {"id": edit_id, "outputs": [
             {"id": f"edit-{edit_id}-{i}", "name": label, "parts": section,
-             "is_remainder": not split and i > 0, "summary": self.compose(section)["summary"]}
+             "is_remainder": not split and i > 0, "summary_version": 2, "summary": self.compose(section)["summary"]}
             for i, (label, section) in enumerate(outputs)
         ]}
         self.write_edits(edits)

@@ -1,0 +1,200 @@
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/README.md WonderShift-View-v0.1.57/README.md
+--- WonderShift-View-v0.1.56/README.md	2026-12-25 18:32:31.871993034 +0100
++++ WonderShift-View-v0.1.57/README.md	2026-12-25 19:31:42.820889087 +0100
+@@ -1,9 +1,13 @@
+-# WonderShift View 0.1.56
++# WonderShift View 0.1.57
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.57 — kliknutí na čáru trasy
++
++- Pomocné GeoJSON vrstvy mapy mají vypnutou výchozí akci more-info. Neotevírá se dialog neexistujícího senzoru. Vlastní značky a popisky bodů zůstávají.
++
+ ## 0.1.56 — oprava načtení karty v HA
+ 
+ - Registrace chybějících statických cest analysis-layout.js a marker-layout.js. Žádné změny konfigurace, dat, map ani funkcí.
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/TEST_0_1_57.md WonderShift-View-v0.1.57/TEST_0_1_57.md
+--- WonderShift-View-v0.1.56/TEST_0_1_57.md	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.57/TEST_0_1_57.md	2026-12-25 19:31:43.416379263 +0100
+@@ -0,0 +1,4 @@
++# Ověření 0.1.57
++- Deset JS testovacích souborů včetně nového testu konfigurace Map Card prošlo.
++- Kontrola registrace statických souborů prošla.
++- Test ověřuje předávanou konfiguraci, nikoliv skutečné chování třetí strany Map Card v HA. Ověřit kliknutím na trasu po instalaci.
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 18:32:31.871566280 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 19:31:42.820144275 +0100
+@@ -1,4 +1,4 @@
+-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.56";
++import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.57";
+ /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const wrap=v=>((v+180)%360+360)%360-180;
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 18:32:31.868365476 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 19:31:42.819144959 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters} from "./analysis-layout.js?v=0.1.56";
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.56";
+-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.56";
+-import {upgradedSportKey} from "./activity-labels.js?v=0.1.56";
++import {groupedParameters} from "./analysis-layout.js?v=0.1.57";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.57";
++import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.57";
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.57";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.56";
+-import {mapSources} from "./view-settings.js?v=0.1.56";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.57";
++import {mapSources} from "./view-settings.js?v=0.1.57";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/ride-export.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/ride-export.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 18:32:31.871440911 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 19:31:42.820086187 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.56";
+-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.56";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.57";
++import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.57";
+ export function download(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const link = document.createElement("a");
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-map.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-map.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 18:32:31.868544956 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 19:31:42.819351410 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.56";
++import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.57";
+ // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
+ export function rideColor(id) {
+   let hash = 0;
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-point-tooltip.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-point-tooltip.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 18:32:31.866209175 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 19:31:42.818756494 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts} from "./marker-layout.js?v=0.1.56";
+-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.56";
++import {placeCallouts} from "./marker-layout.js?v=0.1.57";
++import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.57";
+ function nearLine(points, cursor) {
+   for (let index = 0; index < points.length; index++) {
+     const start = points[Math.max(0, index - 1)];
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 18:32:31.871691109 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 19:31:42.820347611 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.56";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.57";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 18:32:31.870051848 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 19:31:42.819868449 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.56";
+-import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.56";
+-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.56";
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.56";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.56";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.56";
+-import { rideColor } from "./route-map.js?v=0.1.56";
++import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.57";
++import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.57";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.57";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.57";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.57";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.57";
++import { rideColor } from "./route-map.js?v=0.1.57";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -98,7 +98,8 @@
+       };
+       const mapStates = {...this._hass.states, [id]: localState};
+       const geojsonEntity = (entity, color) => ({
+-        entity, geojson: {attribute: "map_geojson", hide_marker: true, color},
++        // Pomocné GeoJSON vrstvy nejsou skutečné entity HA.
++        entity, tap_action: {action: "none"}, geojson: {attribute: "map_geojson", hide_marker: true, color},
+       });
+       const entities = [];
+       const byColor = new Map();
+@@ -175,7 +176,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.56", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.57", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -998,7 +999,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.56");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.57");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.57/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.56/custom_components/wondershift_view/manifest.json	2026-12-25 18:32:31.866039319 +0100
++++ WonderShift-View-v0.1.57/custom_components/wondershift_view/manifest.json	2026-12-25 19:31:42.818513087 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.56",
++  "version": "0.1.57",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.56/tests/map-layer-actions.test.mjs WonderShift-View-v0.1.57/tests/map-layer-actions.test.mjs
+--- WonderShift-View-v0.1.56/tests/map-layer-actions.test.mjs	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.57/tests/map-layer-actions.test.mjs	2026-12-25 19:31:42.828386584 +0100
+@@ -0,0 +1,40 @@
++import assert from "node:assert/strict";
++class Element {
++  constructor(tag){this.tag=tag;this.children=[];this.isConnected=true;this.clientWidth=500;this.attrs=new Map();}
++  append(...nodes){this.children.push(...nodes);}
++  replaceChildren(...nodes){this.children=nodes;}
++  add(option){this.append(option);}
++  removeAttribute(key){this.attrs.delete(key);}
++  hasAttribute(key){return this.attrs.has(key);}
++  addEventListener(){}
++}
++const registry=new Map([["map-card", class {}]]);
++globalThis.HTMLElement=Element;
++globalThis.customElements={get:key=>registry.get(key),define:(key,cls)=>registry.set(key,cls)};
++globalThis.document={createElement:tag=>new Element(tag)};
++globalThis.Option=class {constructor(label,value){Object.assign(this,{label,value});}};
++globalThis.localStorage=globalThis.sessionStorage={getItem:()=>null,setItem(){}};
++let config,mapCard;
++globalThis.window={loadCardHelpers:async()=>({createCardElement:args=>{config=args;return mapCard={};}})};
++await import("../custom_components/wondershift_view/frontend/wondershift-view-card.js");
++const card=new (registry.get("wondershift-view-card"))();
++card.config={mode:"detail"};
++const states={};
++card._hass={states,language:"cs"};
++const host=new Element("div");
++await card.renderMap(host,[
++  {points:[[14,50],[14.1,50.1]],color:"#ff0000"},
++  {points:[[14.2,50.2],[14.3,50.3]],color:"#0000ff"}
++],[
++  {properties:{kind:"start",Název:"Start"},geometry:{type:"Point",coordinates:[14,50]}}
++],[[14,50]]);
++assert.equal(config.entities.length,3);
++for(const layer of config.entities.filter(x=>x.geojson)){
++  assert.equal(layer.tap_action.action,"none");
++  assert.equal(layer.geojson.hide_marker,true);
++  assert.equal(mapCard.hass.states[layer.entity].attributes.map_geojson.type,"MultiLineString");
++  assert.equal(states[layer.entity],undefined);
++}
++assert.equal(config.entities[2].tap_action.action,"none");
++assert(config.plugins.some(x=>x.name==="WonderShift body trasy"));
++console.log("PASS: internal GeoJSON layers have no HA more-info action, geometry and tooltip plugin retained.");

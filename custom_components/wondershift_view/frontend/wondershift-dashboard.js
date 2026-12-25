@@ -1,4 +1,4 @@
-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.56";
+import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.58";
 /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.

@@ -7,18 +7,27 @@ def seconds(iso):
     try:return datetime.fromisoformat(iso).timestamp()
     except (TypeError,ValueError):return None
 
-def validate_links(raw,rides):
+def validate_links(raw,rides,previous=None):
     ids={r["id"]:r for r in rides}
     if not isinstance(raw,dict) or len(raw)>10000:raise ValueError("Invalid links")
-    result={};used=set()
-    for primary,spec in raw.items():
+    # Skryté originály a odstraněné odvozené jízdy mohou mít uložené
+    # propojení. Nezměněná neaktivní pravidla zachováme pro případ Undo,
+    # ale nesmějí blokovat nové propojení viditelné jízdy.
+    previous=previous or {}
+    dormant={key:spec for key,spec in raw.items()
+             if key in previous and spec==previous[key] and isinstance(spec,dict)
+             and (key not in ids or any(isinstance(row,dict) and row.get("id") not in ids
+                                       for row in spec.get("sources",[])))}
+    active={key:spec for key,spec in raw.items() if key not in dormant}
+    result=dict(dormant);used=set()
+    for primary,spec in active.items():
         if primary not in ids or not isinstance(spec,dict):raise ValueError("Unknown primary")
         a=seconds(ids[primary].get("start_at"));duration=ids[primary].get("duration_s")
         if a is None or not duration:raise ValueError("Missing primary time")
         rows=[]
         for row in spec.get("sources",[]):
             key=row["id"];offset=float(row.get("offset",0))
-            if key not in ids or key==primary or key in used or key in raw or not math.isfinite(offset) or abs(offset)>86400:raise ValueError("Invalid or duplicate link")
+            if key not in ids or key==primary or key in used or key in active or not math.isfinite(offset) or abs(offset)>86400:raise ValueError("Invalid or duplicate link")
             b=seconds(ids[key].get("start_at"));length=ids[key].get("duration_s")
             if b is None or not length or b+offset>a+duration or b+offset+length<a:raise ValueError("No time overlap")
             rows.append({"id":key,"offset":offset});used.add(key)
@@ -78,7 +87,10 @@ def combine(main,others,spec):
             line.append(row[:2]);last=at
         if len(line)>1:lines.append(line)
         main["route_points"]=selected
-        main["map_geojson"]["features"]=[feature("track",l) for l in lines]+[feature("start",selected[0][:2],Název="Start"),feature("finish",selected[-1][:2],Název="Cíl")]
+        # Volba jiného GPS zdroje nesmí smazat události a extrema hlavní jízdy.
+        original_markers=[m for m in main["map_geojson"]["features"]
+                          if m["properties"]["kind"] not in ("track","start","finish")]
+        main["map_geojson"]["features"]=[feature("track",l) for l in lines]+[feature("start",selected[0][:2],Název="Start"),feature("finish",selected[-1][:2],Název="Cíl")]+original_markers
         main["summary"]["position_linked"]=True
     timed=[(seconds(row[2])-start,row[:2]) for row in main["route_points"] if seconds(row[2]) is not None]
     timed.sort()
