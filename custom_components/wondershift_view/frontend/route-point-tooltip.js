@@ -1,3 +1,4 @@
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.53";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];
@@ -17,7 +18,9 @@ export default function (L, Plugin) {
   return class RoutePointTooltip extends Plugin {
     constructor(map, name, options) {
       super(map, name, options);
-      this.points = options.points;
+      this.points = options.points || [];
+      this.extremeMarkers = options.extremeMarkers || [];
+      this.extremeLayers=[];
       this.labels = options.labels || [];
       this.overview = options.overview || [];
     }
@@ -34,6 +37,23 @@ export default function (L, Plugin) {
         bubbles: true, composed: true, detail: this.map,
       }));
       this.tooltip = L.tooltip({direction: "top", offset: [0, -8]});
+      // Přesně shodné souřadnice: sousední odznaky ve stejném kotvení,
+      // tooltip každého stále patří jeho vlastní veličině.
+      const groups=new Map();
+      for(const item of this.extremeMarkers){
+        const key=item.lat+":"+item.lon;
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(item);
+      }
+      for(const items of groups.values())items.forEach((item,index)=>{
+        const shift=(index-(items.length-1)/2)*(markerSize+2);
+        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,badgeHeight(item.value)],iconAnchor:[markerSize/2-shift,markerSize/2]});
+        const label=document.createElement("div");label.textContent=item.label;
+        const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(this.map);
+        marker.bindTooltip(label,{direction:"top",offset:[shift,-8]});
+        marker.on("click",()=>marker.openTooltip());
+        this.extremeLayers.push(marker);
+      });
       this.map.eachLayer(this.bindLabel, this);
       this.map.on("layeradd", this.onLayerAdded, this);
       this.map.on("mousemove click", this.showPoint, this);
@@ -131,6 +151,7 @@ export default function (L, Plugin) {
     destroy() {
       this.map.getContainer().removeEventListener("wondershift-replay-position",this.replayPosition);
       this.replayMarker?.remove();
+      this.extremeLayers.forEach(layer=>layer.remove());this.extremeLayers=[];
       this.map.off("layeradd", this.onLayerAdded, this);
       this.map.off("mousemove click", this.showPoint, this);
       this.map.off("mouseout movestart zoomstart", this.hidePoint, this);

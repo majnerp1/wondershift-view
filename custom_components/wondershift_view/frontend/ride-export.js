@@ -1,3 +1,4 @@
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.53";
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -165,9 +166,23 @@ export async function exportMapImage(map, tracks, markers, summary, print, useLi
     context.strokeStyle = print && !print.useTrackColors ? "#d82129" : color;
     context.stroke();
   }
+  const occupied=[];let needsLegend=false;
   for (const {geometry, properties} of markers) {
     const {x, y} = point(geometry.coordinates);
     const kind = properties.kind;
+    const style=extremeStyle(kind);
+    if(style){
+      const size=print?44:36,value=markerValue(properties),bh=badgeHeight(value)*size/markerSize;
+      const candidates=[[0,0]];
+      for(let ring=1;ring<=8;ring++)for(const [dx,dy] of [[1,0],[-1,0],[0,-1],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]])candidates.push([dx*ring*(size+4),dy*ring*(bh+4)]);
+      const fits=(r)=>r.x>=2&&r.y>=2&&r.x+r.w<=width-2&&r.y+r.h<=height-36&&!occupied.some(o=>r.x<o.x+o.w&&r.x+r.w>o.x&&r.y<o.y+o.h&&r.y+r.h>o.y);
+      let bx=x,by=y,placed=false;
+      for(const [dx,dy] of candidates){const r={x:x+dx-size/2,y:y+dy-size/2,w:size,h:bh};if(fits(r)){bx=x+dx;by=y+dy;placed=true;break;}}
+      if(!placed)needsLegend=true;
+      occupied.push({x:bx-size/2,y:by-size/2,w:size,h:bh});
+      if(bx!==x||by!==y){context.strokeStyle=style.color;context.lineWidth=1.2;context.beginPath();context.moveTo(x,y);context.lineTo(bx,by);context.stroke();}
+      paintExtreme(context,bx,by,style,size,value);continue;
+    }
     const min = kind.startsWith("min_");
     const color = kind === "start" ? "#15803d" : kind === "finish" ? "#b91c1c" :
       min ? "#2563eb" : "#b45309";
@@ -211,7 +226,7 @@ export async function exportMapImage(map, tracks, markers, summary, print, useLi
   }
   context.fillStyle = "#14222d";
   context.fillText(source, left, height - 12, Math.max(1, width - left - 4));
-  return canvas;
+  canvas.wondershiftNeedsLegend=needsLegend;return canvas;
 }
 
 function jpeg(canvas) {
@@ -369,12 +384,35 @@ function stackImages(images, width) {
   return canvas;
 }
 
+// Pokud se značky do mapy nevejdou bez překrytí, hodnoty neztratíme:
+// připojíme čitelný seznam na samostatný list (nebo pod JPG).
+function markerLegendPages(markers,width,landscape=false){
+  const entries=markers.map(m=>({style:extremeStyle(m.properties.kind),props:m.properties})).filter(m=>m.style);
+  const pages=[],height=Math.round(width*(landscape?595/842:842/595)),scale=width/800,row=44;
+  const count=Math.max(1,Math.floor((height/scale-65)/row));
+  for(let offset=0;offset<entries.length;offset+=count){
+    const visible=entries.slice(offset,offset+count),canvas=document.createElement("canvas");
+    canvas.width=width;canvas.height=Math.round((65+visible.length*row)*scale);
+    const ctx=canvas.getContext("2d");ctx.scale(scale,scale);
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,800,canvas.height/scale);
+    ctx.fillStyle="#14222d";ctx.font="bold 23px sans-serif";ctx.fillText("WonderShift · značky / markers",24,35);
+    visible.forEach(({style,props},i)=>{
+      const y=65+i*row;paintExtreme(ctx,44,y+17,style,32);
+      const v=markerValue(props);ctx.fillStyle=style.color;ctx.font="bold 16px sans-serif";ctx.textAlign="left";
+      ctx.fillText(props.Název||style.short,75,y+13,680);
+      ctx.fillStyle="#14222d";ctx.font="15px sans-serif";ctx.fillText([v?[v.number,v.unit].filter(Boolean).join(" "):null,props.Čas?new Date(props.Čas).toLocaleString():null].filter(Boolean).join(" · "),75,y+32,680);
+    });
+    pages.push(canvas);
+  }
+  return pages;
+}
 export async function exportRideReport(format, map, tracks, markers, summary, charts, useLiveTiles = true) {
   const exportedAt = new Date();
   const mapImage = await exportMapImage(map, tracks, markers, summary, undefined, useLiveTiles);
   const mapPage = await addReportHeader(mapImage, exportedAt);
   const width = Math.max(1000, Math.min(1600, mapPage.width));
   const images = [mapPage];
+  if(mapImage.wondershiftNeedsLegend)images.push(...markerLegendPages(markers,width));
   for (const chart of charts) images.push(await chartPage(chart, width));
   if (format !== "pdf") return jpeg(images.length === 1 ? mapPage : stackImages(images, width));
 
@@ -481,5 +519,5 @@ export async function exportRoutePdf(base, tracks, markers, summary, detailLevel
   const textStart = logo ? 36 : 10;
   context.fillText(["WonderShift", ...summary].join("  ·  "), textStart, 20, width - textStart - 10);
   context.drawImage(mapImage, 0, header, width, height);
-  return exportPdf([page], landscape);
+  return exportPdf([page,...(mapImage.wondershiftNeedsLegend?markerLegendPages(markers,page.width,landscape):[])], landscape);
 }

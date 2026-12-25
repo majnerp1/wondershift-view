@@ -1,3 +1,4 @@
+import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.53";
 // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
 export function rideColor(id) {
   let hash = 0;
@@ -132,6 +133,8 @@ export function renderRouteMap(host, tracks, markers = []) {
     const overlap = limits.length === 2 && Math.hypot(limits[0][0] - limits[1][0], limits[0][1] - limits[1][1]) < 55;
     markers.forEach((marker, index) => {
       const [x, y] = limits[index];
+      const style=extremeStyle(marker.properties.kind);
+      if(style){const badge=document.createElement("span");badge.style.cssText=`position:absolute;left:${x}px;top:${y}px;transform:translate(-50%,-50%)`;badge.innerHTML=extremeSvg(style);badge.title=[marker.properties.Název,marker.properties.Hodnota].filter(Boolean).join(" · ");layer.append(badge);return;}
       const start = marker.properties.kind === "start";
       const label = document.createElement("span");
       const finish = marker.properties.kind === "finish";

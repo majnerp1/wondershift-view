@@ -1,0 +1,698 @@
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/README.md WonderShift-View-v0.1.50/README.md
+--- WonderShift-View-v0.1.49/README.md	2026-12-24 16:00:18.605776398 +0100
++++ WonderShift-View-v0.1.50/README.md	2026-12-25 08:11:30.452927901 +0100
+@@ -1,9 +1,40 @@
+-# WonderShift View 0.1.49
++# WonderShift View 0.1.50
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.50 — typ aktivity, sportovní parametry a formát Mini
++
++- **Typ aktivity** FIT čteme ze standardních zpráv session/sport; GPX z
++  explicitního trk/type. Moto lze poznat z vlastních číselných motocyklových
++  parametrů. Běžné sporty seskupujeme (Moto, Kolo, Pěší, Běh, Běžky, Lyže,
++  Plavání atd.), další explicitně pojmenované sporty zůstanou čitelné.
++  Nezařazujeme podle rychlosti, názvu souboru nebo připojeného Bridge.
++  Pokud typ ani složka nejsou uvedeny, platí Bez kategorie. Stávající složky
++  zůstávají volitelnými kategoriemi, tedy stejný soubor může mít typ i vlastní
++  složkovou kategorii. Soubor se nikam nepřesouvá a součty počítají jízdu jen
++  jednou. Filtr kategorií platí pro knihu, statistiky i mapu. Obnovitelný
++  SQLite index se při příští indexaci přepočítá na verzi 6.
++- **Sportovní parametry** používají samostatné skupiny FIT a GPX (původní
++  DBC je nadále skutečná DBC telemetrie). Běžné položky mají čitelné
++  popisky v CZ/EN, technické neznámé položky FIT jsou standardně skryté,
++  ale lze je zapnout v detailu jízdy (platí také pro 3D). Význam
++  nedokumentovaných polí nehádáme. Dříve uložené volby grafů, značek a
++  Mini se převedou, pokud je nový klíč jednoznačně dostupný.
++- **Časové propojení** není závislé na typu aktivity/složce; typ hlavního
++  záznamu zůstává při doplnění hodnot z FIT nezměněný.
++- **Mini v 3D Replay**: počet desetinných míst 0–3 pro každou dlaždici,
++  stejný při přehrávání i v exportu. Výchozí nadmořská výška, tep a otáčky
++  jsou celé, rychlost a teplota na jedno, tlak v bar na dvě desetinná místa.
++  Volba se ukládá lokálně. Jazyk View určuje desetinný oddělovač.
++- Žádné automatické stahování z Garmin Connect, změny MQTT ani změny
++  Control/Bridge/Lab. FIT dekodér je stále fitdecode 0.11.0. Zdroje standardu:
++  https://developer.garmin.com/fit/ a https://github.com/garmin/fit-python-sdk.
++  Testy nových funkcí používají náhradní FIT dekodér, skutečný GPX a regresní
++  kontrolu časového propojení. Dva původní binární FIT testy zde vyžadují
++  nedostupnou závislost fitdecode; reálný FIT a WebGL ověř na HA.
++
+ ## 0.1.49 — volitelné filmové 3D Replay
+ 
+ - Na horní liště je volba **Sledování jízdy / Filmový průlet**. Film začíná
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/__init__.py WonderShift-View-v0.1.50/custom_components/wondershift_view/__init__.py
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/__init__.py	2026-12-24 16:00:18.451288304 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/__init__.py	2026-12-25 08:08:58.550372027 +0100
+@@ -29,7 +29,7 @@
+     frontend = Path(__file__).parent / "frontend"
+     await hass.http.async_register_static_paths([
+         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
+-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "replay-scenes.js", "maplibre-gl.js", "maplibre-gl.css")
++        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "replay-scenes.js", "activity-labels.js", "maplibre-gl.js", "maplibre-gl.css")
+     ] + [
+         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
+     ])
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/activity_types.py WonderShift-View-v0.1.50/custom_components/wondershift_view/activity_types.py
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/activity_types.py	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/activity_types.py	2026-12-25 08:10:05.399065812 +0100
+@@ -0,0 +1,62 @@
++"""Logické kategorie bez závislosti na umístění souborů.
++
++Standardní názvy FIT sport (Garmin FIT Profile) a explicitní GPX trk/type.
++Generický, neznámý a nevyplněný typ nepovažujeme za konkrétní sport.
++"""
++import re
++
++# Přehledné české kategorie jsou stabilní hodnoty filtru; originální sport
++# a případný sub_sport zůstávají samostatně v metadatech.
++GROUPS = {
++    "Moto": ("motorcycling", "motorcycle", "motorbike", "motocross", "moto", "motocykl"),
++    "Kolo": ("cycling", "bike", "biking", "mountain_biking", "road_biking", "e_biking", "e_bike", "gravel_cycling", "cyclocross", "kolo", "cyklistika"),
++    "Pěší": ("walking", "hiking", "mountaineering", "trekking", "hike", "walk", "pesi", "pěší", "chůze"),
++    "Běh": ("running", "run", "trail_running", "ultra_running", "běh", "beh"),
++    "Běžky": ("cross_country_skiing", "cross_country_ski", "nordic_skiing", "běžky", "bezky"),
++    "Lyže": ("alpine_skiing", "skiing", "backcountry_skiing", "ski_mountaineering", "snowboarding", "snowshoeing", "lyže", "lyze"),
++    "Plavání": ("swimming", "swim"),
++    "Voda": ("rowing", "kayaking", "canoeing", "stand_up_paddleboarding", "sailing", "surfing", "paddling", "water_skiing", "windsurfing", "kitesurfing"),
++    "Fitness": ("fitness_equipment", "training", "strength_training", "cardio_training", "elliptical", "yoga", "pilates"),
++    "Multisport": ("multisport", "multi_sport", "triathlon"),
++    "Auto": ("driving", "automobile", "auto"),
++    "Golf": ("golf",), "Tenis": ("tennis",), "Fotbal": ("soccer", "football"),
++    "Basketbal": ("basketball",), "Lezení": ("rock_climbing","climbing"),
++    "Brusle": ("inline_skating","skating","ice_skating"),
++    "Jízda na koni": ("horseback_riding","horse_riding","equestrian"),
++}
++LOOKUP = {name: group for group, names in GROUPS.items() for name in (*names,group.lower().replace(" ","_"))}
++# Číselné FIT hodnoty, pokud je dekodér vrátí místo enum názvu.
++FIT_NUM = {0:"generic", 1:"running", 2:"cycling", 3:"transition", 4:"fitness_equipment", 5:"swimming", 10:"training", 11:"walking", 12:"cross_country_skiing"}
++IGNORED = {"", "generic", "all", "invalid", "unknown", "transition", "other"}
++
++def normalize(value):
++    if type(value) is int:
++        return FIT_NUM.get(value, "")
++    if not isinstance(value, str):return ""
++    return re.sub(r"[ -]+", "_", value.strip().lower())
++
++def category(value):
++    token=normalize(value)
++    if token in IGNORED or token.startswith("unknown_") or token.isdecimal():return ""
++    return LOOKUP.get(token, "")
++
++def summary_of(sports, sub_sports=()):
++    if not isinstance(sports,(list,tuple,set)):sports=[]
++    if not isinstance(sub_sports,(list,tuple,set)):sub_sports=[]
++    raw = sorted({normalize(v) for v in sports if normalize(v) not in IGNORED})
++    subs = sorted({normalize(v) for v in sub_sports if isinstance(v,str) and normalize(v) not in IGNORED})
++    types = sorted({category(v) or v.replace("_"," ").capitalize()
++                    for v in raw if re.fullmatch(r"[a-zA-ZÀ-ž][a-zA-ZÀ-ž_0-9]{0,79}",v)
++                    and not v.startswith("unknown_")})
++    if not types:
++        types=sorted({c for v in subs if (c:=category(v))})
++    # Originální typy jsou dostupné bez odhadování podle trasy nebo rychlosti.
++    return {k:v for k,v in (("activity_types",types),("activity_sports",raw),("activity_sub_sports",subs)) if v}
++
++def categories(folder, summary):
++    result=list(summary.get("activity_types") or [])
++    if folder:
++        # Složka zůstává samostatný uživatelský štítek. Pokud už stejný
++        # typ existuje (např. moto/Moto), nevytváříme dvojí kategorii.
++        if not any(folder.casefold()==c.casefold() for c in result):result.append(folder)
++    return sorted(result) or [""]
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/archive.py WonderShift-View-v0.1.50/custom_components/wondershift_view/archive.py
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/archive.py	2026-12-24 10:56:37.907358520 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/archive.py	2026-12-25 08:07:44.974225371 +0100
+@@ -16,6 +16,7 @@
+ from xml.etree import ElementTree
+ 
+ from .ride_identity import RideIdentity
++from .activity_types import summary_of, categories
+ from .ride_parameters import parameters, gpx_telemetry
+ 
+ SUFFIX = "_full_ride"
+@@ -99,6 +100,7 @@
+ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
+     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
+     identity = RideIdentity()
++    activity = {}
+     segments, samples, elevation = [], [], []
+     elevation_km = 0.0
+     extrema = {}
+@@ -132,6 +134,10 @@
+             raise ValueError("Neplatná kolekce GeoJSON")
+         if not geometry_only:
+             identity.geojson(data)
++            # FIT reader poskytuje originální názvy sportu; GeoJSON může stejné
++            # metadata nést při nedestruktivní úpravě.
++            info=data.get("properties") or {}
++            activity=summary_of(info.get("activity_sports") or [],info.get("activity_sub_sports") or [])
+         profile, previous = [], None
+         for item in data["features"]:
+             geom = item.get("geometry") or {}
+@@ -164,6 +170,7 @@
+             raise ValueError("Neplatný soubor GPX")
+         if not geometry_only:
+             identity.gpx(root)
++            activity=summary_of([trk.findtext("{*}type") for trk in root.findall("{*}trk")])
+         extra = {timestamp(k): v for k,v in gpx_telemetry(root).items() if timestamp(k)} if not geometry_only else {}
+         fixes={}
+         segment_number = 1
+@@ -203,7 +210,7 @@
+                             if name not in units: continue
+                             try:v=number(float(ext.text))
+                             except (ValueError,TypeError):continue
+-                            if v is not None:props.setdefault("dbc",{})[name]={"value":v,"unit":units[name],"mapped":True}
++                            if v is not None:props.setdefault("gpx",{})[name]={"value":v,"unit":units[name],"mapped":True}
+                         samples.append((time, coord, props))
+                         if detail:
+                             samples[-1][2]["_editor_point"] = [None, segment_number, len(line) + 1]
+@@ -292,6 +299,13 @@
+                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
+                "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None),
+                "max_speed_auto_kmh": max(combined_speeds, default=None)}
++    # Motocykl pouze při skutečném motorovém signálu (nikoli podle rychlosti,
++    # jména souboru, současné MAC či přiřazeného profilu).
++    if not activity.get("activity_types") and any(
++        any(number(v) is not None for v in (props.get("moto") or {}).values())
++        for _,_,props in samples if isinstance(props.get("moto"),dict)):
++        activity=summary_of(["motorcycling"])
++    summary.update(activity)
+     summary.update(identity.summary())
+     if ride_stem(path).endswith(RECOVERED_SUFFIX):summary["recovered"]=True
+     if not detail:
+@@ -387,7 +401,7 @@
+         errors = 0
+         with self.connect() as db, db:
+             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
+-            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 5
++            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 6
+             for key, path in files.items():
+                 stat = path.stat()
+                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
+@@ -401,7 +415,7 @@
+                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
+                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
+             if files and not errors and recalculate:
+-                db.execute("PRAGMA user_version = 5")
++                db.execute("PRAGMA user_version = 6")
+             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
+             if files:
+                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
+@@ -416,7 +430,11 @@
+ 
+     def list(self):
+         with self.connect() as db:
+-            rides = [{"id": key, "categories": [self.category(key)], **json.loads(summary)} for key, summary in db.execute("SELECT id,summary FROM rides")]
++            rides = []
++            for key, raw in db.execute("SELECT id,summary FROM rides"):
++                summary=json.loads(raw)
++                rides.append({"id":key, **summary,"categories":categories(self.category(key),summary)})
++        original={r["id"]:r for r in rides}
+         edits = self.read_edits()
+         hidden = set()
+         for edit in edits.values():
+@@ -426,9 +444,11 @@
+                 continue
+             hidden.update(sources)
+             rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
+-                          "categories": sorted({self.category(part["ride"]) for part in output["parts"]}),
++                          "categories": sorted({cat for part in output["parts"] for cat in original[part["ride"]]["categories"]}),
+                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
+-                          **output["summary"]} for output in outputs)
++                          **output["summary"],
++                          **{k: sorted({v for part in output["parts"] for v in original[part["ride"]].get(k,[])})
++                             for k in ("activity_types","activity_sports","activity_sub_sports")}} for output in outputs)
+         rides = [ride for ride in rides if ride["id"] not in hidden]
+         for ride in rides:
+             ride.pop("bridge_macs", None)
+@@ -504,10 +524,13 @@
+     def compose(self, parts):
+         features = []
+         sources = {}
++        sports=set();sub_sports=set()
+         for part in parts:
+             key, segment, start, end = (part[k] for k in ("ride", "segment", "start", "end"))
+             if key not in sources:
+                 source = read_ride(self.ride_path(key), self.zone, detail=True)
++                sports.update(source["summary"].get("activity_sports",[]))
++                sub_sports.update(source["summary"].get("activity_sub_sports",[]))
+                 points = {}
+                 for lon, lat, time, can, gps, height, *_ in source["route_points"]:
+                     points.setdefault((lon, lat), (time, can, gps, height))
+@@ -524,7 +547,7 @@
+                                         _editor_point=[key, segment + 1, index + 1], moto={"SPEED_KMH": can},
+                                         gps={"gps_speed_mps": gps / 3.6 if gps is not None else None}))
+         return read_ride(Path("uprava.geojson"), self.zone, detail=True,
+-                         data={"type": "FeatureCollection", "features": features})
++                         data={"type": "FeatureCollection", "properties":summary_of(sports,sub_sports), "features": features})
+ 
+     def save_edit(self, name, parts, split=False):
+         if not parts or not name.strip():
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/fit_reader.py WonderShift-View-v0.1.50/custom_components/wondershift_view/fit_reader.py
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/fit_reader.py	2026-12-24 10:57:15.948653889 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/fit_reader.py	2026-12-25 08:07:44.973004774 +0100
+@@ -1,19 +1,26 @@
+ """FIT pouze čteme; dekódované record zprávy převádíme na interní GeoJSON vzorky."""
+ from datetime import datetime, timezone
+ from math import isfinite
++from .activity_types import summary_of
+ 
+ def fit_geojson(source):
+     import fitdecode
+     rows=[]
++    sports=[];sub_sports=[];fallback=[];fallback_sub=[]
+     try:
+         with fitdecode.FitReader(source, check_crc=fitdecode.CrcCheck.RAISE, error_handling=fitdecode.ErrorHandling.RAISE) as reader:
+             for frame in reader:
+-                if not isinstance(frame, fitdecode.FitDataMessage) or frame.name!="record":
++                if not isinstance(frame, fitdecode.FitDataMessage):
+                     continue
+                 fields={f.name:f for f in frame.fields}
+                 def value(key):
+                     f=fields.get(key)
+                     return f.value if f else None
++                # session je typ skutečného záznamu; sport je záložní zpráva.
++                if frame.name in ("session","sport"):
++                    target,subtarget=(sports,sub_sports) if frame.name=="session" else (fallback,fallback_sub)
++                    target.append(value("sport"));subtarget.append(value("sub_sport"))
++                if frame.name!="record":continue
+                 t=value("timestamp")
+                 if not isinstance(t,datetime): continue
+                 if t.tzinfo is None:t=t.replace(tzinfo=timezone.utc)
+@@ -32,7 +39,7 @@
+                 for name,f in fields.items():
+                     if name in ("timestamp","position_lat","position_long","speed","enhanced_speed","altitude","enhanced_altitude") or not numeric(f.value):continue
+                     extras[name]={"value":f.value,"unit":str(f.units or ""),"mapped":True}
+-                props={"kind":"sample","time":t.isoformat(),"gps":{"gps_speed_mps":speed},"dbc":extras}
++                props={"kind":"sample","time":t.isoformat(),"gps":{"gps_speed_mps":speed},"fit":extras}
+                 if numeric(height):props["_route_height"]=height
+                 rows.append({"type":"Feature","geometry":{"type":"Point","coordinates":coord} if coord is not None else None,"properties":props})
+     except (fitdecode.FitError, IndexError, OverflowError) as exc:
+@@ -50,4 +57,4 @@
+         if coord:line.append(coord[:2])
+         last=at
+     if line:segments.append(line)
+-    return {"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":line},"properties":{"kind":"track"}} for line in segments]+rows}
++    return {"type":"FeatureCollection","properties":summary_of(sports,sub_sports) or summary_of(fallback,fallback_sub),"features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":line},"properties":{"kind":"track"}} for line in segments]+rows}
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/activity-labels.js WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/activity-labels.js
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/activity-labels.js	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/activity-labels.js	2026-12-25 08:10:05.399196429 +0100
+@@ -0,0 +1,20 @@
++/** Překlad kategorií a sportovních parametrů. Klíče zůstávají nezávislé na jazyce. */
++const categories={"Moto":"Motorcycle","Kolo":"Cycling","Pěší":"Walking / hiking","Běh":"Running","Běžky":"Cross-country skiing","Lyže":"Skiing","Plavání":"Swimming","Voda":"Water sports","Fitness":"Fitness","Multisport":"Multisport","Auto":"Car","Golf":"Golf","Tenis":"Tennis","Fotbal":"Football","Basketbal":"Basketball","Lezení":"Climbing","Brusle":"Skating","Jízda na koni":"Horse riding"};
++const labels={"Heart rate":"Tepová frekvence","Cadence":"Kadence","Distance":"Vzdálenost","Temperature":"Teplota","Air temperature":"Teplota vzduchu","Water temperature":"Teplota vody","Power":"Výkon","Fractional cadence":"Zlomková kadence","Cycle length":"Délka cyklu"};
++export const categoryLabel=(name,t)=>name?t(name,categories[name]||name):t("Bez kategorie","No category");
++export const unknownSportKey=k=>/(?:^|:)fit:unknown_\d+(?:$|:)/.test(k);
++export function sportLabel(key,label,t){
++    if(!/(?:^|:)(fit|gpx):/.test(key))return label;
++    const match=String(label).match(/^(.*?)( · (?:FIT|GPX)(?: · .*|$))/);
++    if(!match)return label;
++    const cs=labels[match[1]]||match[1].replace(/^Unknown field (\d+)$/,"Neznámý parametr $1");
++    return t(cs,match[1])+match[2];
++}
++// Přesunuté parametry již nejsou DBC. Staré volby lze použít jen tam,
++// kde současný záznam skutečně nabízí jednoznačný sportovní parametr.
++export function legacySportKey(k){return k.replace(/(^|:|graph-)(fit|gpx):/,"$1dbc:");}
++export function upgradedSportKey(k,keys){
++    if(keys.includes(k)||!/(?:^|:)dbc:/.test(k))return k;
++    const matches=keys.filter(candidate=>legacySportKey(candidate)===k);
++    return matches.length===1?matches[0]:k;
++}
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/replay3d.js	2026-12-24 15:58:23.659847787 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 08:11:30.449545836 +0100
+@@ -1,6 +1,7 @@
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.50";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera} from "./replay-scenes.js?v=0.1.49";
+-import {mapSources} from "./view-settings.js?v=0.1.49";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera} from "./replay-scenes.js?v=0.1.50";
++import {mapSources} from "./view-settings.js?v=0.1.50";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+@@ -84,7 +85,11 @@
+   const keys=Object.keys(series).filter(k=>k!=="elevation"&&series[k]?.length&&typeof series[k][0]?.[1]==="number");
+   const names=k=>meta[k]?.label||({speed_auto:t("Rychlost","Speed"),can:"CAN",gps:"GPS",height:t("Výška","Height"),elevation:t("Výška","Elevation"),rpm:"RPM"}[k]||k);
+   const unit=k=>meta[k]?.unit||({speed_auto:"km/h",can:"km/h",gps:"km/h",height:"m",elevation:"m",rpm:"rpm"}[k]||"");
+-  let mini=Array.isArray(pref.mini)?pref.mini.slice(0,8):["speed_auto","rpm","height"].filter(k=>keys.includes(k)).map((k,i)=>({key:k,type:"number",x:2+i*25,y:4,size:23,opacity:80,max: k==="rpm"?10000:200}));
++  // Pevné desetinné pozice brání poskakování čísla při změně hodnot.
++  const defaultDecimals=k=>({rpm:0,bpm:0,"%":0,"°":0,m:0,"km/h":1,"m/s":1,"°C":1,bar:2,V:1,A:1,W:0}[unit(k)]??1);
++  const decimalCount=m=>Number.isInteger(m.decimals)?Math.min(3,Math.max(0,m.decimals)):defaultDecimals(m.key);
++  const fixedFormats=Array.from({length:4},(_,n)=>new Intl.NumberFormat(t("cs-CZ","en-US"),{minimumFractionDigits:n,maximumFractionDigits:n,useGrouping:false}));
++  let mini=Array.isArray(pref.mini)?pref.mini.slice(0,8).map(m=>({...m,key:upgradedSportKey(m.key,keys)})):["speed_auto","rpm","height"].filter(k=>keys.includes(k)).map((k,i)=>({key:k,type:"number",x:2+i*25,y:4,size:23,opacity:80,max: k==="rpm"?10000:200}));
+   const showMini=field(controls,"Mini","checkbox",pref.showMini!==false);
+   const scenePanel=el(root,"details");el(scenePanel,"summary",t("Průlet a značky","Flyover and highlights"));
+   const sceneRow=el(scenePanel,"div");sceneRow.style.cssText="display:flex;flex-wrap:wrap;gap:12px;padding:8px 0";
+@@ -93,7 +98,7 @@
+   const showHighlights=field(sceneRow,t("Zobrazit značky","Show highlights"),"checkbox",pref.showHighlights===true);
+   const markerGrid=el(scenePanel,"div");markerGrid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:5px";
+   const note=el(scenePanel,"small",t("Značky se objeví při průjezdu bodem a v celkovém pohledu. Zobrazují jen skutečně zaznamenané hodnoty s platnou polohou.","Highlights appear near their passage time and in the overview. Only recorded values with a valid position are shown."));
+-  let chosen=new Set(Array.isArray(pref.highlightKeys)?pref.highlightKeys:["@start","@finish","speed_auto","height"]);
++  let chosen=new Set(Array.isArray(pref.highlightKeys)?pref.highlightKeys.map(k=>upgradedSportKey(k,keys)):["@start","@finish","speed_auto","height"]);
+   const markName=k=>k==="@start"?t("Start","Start"):k==="@finish"?t("Cíl","Finish"):(/lean/i.test(k)?t("Největší náklon","Greatest lean"):t("Max.","Max.")+" "+names(k));
+   let marks=[];
+   const updateMarks=()=>{marks=highlights(series,segments,Array.from(chosen).filter(k=>k.startsWith("@")||keys.includes(k)));};
+@@ -111,11 +116,14 @@
+       const row=el(miniPanel,"div");row.className="ws-minirow";row.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
+       const key=el(row,"select");for(const k of keys)el(key,"option",names(k)).value=k;key.value=m.key;
+       if(key.selectedIndex<0)key.value=keys[0]||"";
+-      key.onchange=()=>{m.key=key.value;save();draw();};
++      key.onchange=()=>{m.key=key.value;save();updateMini();draw();};
+       const mode=el(row,"select");for(const [v,l] of [["number",t("Číslo","Number")],["gauge",t("Budík","Gauge")],["bar",t("Sloupec","Bar")],["graph",t("Graf","Graph")]])el(mode,"option",l).value=v;mode.value=m.type;mode.onchange=()=>{m.type=mode.value;save();draw();};
+       for(const [k,label,min,max] of [["x","X %",0,95],["y","Y %",0,90],["size",t("Velikost %","Size %"),8,60],["opacity",t("Krytí %","Opacity %"),0,100],["max","Max",1,100000]]){
+         const inp=field(row,label,"number",m[k]);inp.min=min;inp.max=max;inp.style.width="5em";inp.onchange=()=>{m[k]=Math.max(min,Math.min(max,Number(inp.value)||min));save();draw();};
+       }
++      const decimals=field(row,t("Desetinná místa","Decimals"),"number",decimalCount(m));
++      decimals.min=0;decimals.max=3;decimals.step=1;decimals.style.width="4em";
++      decimals.onchange=()=>{m.decimals=Math.min(3,Math.max(0,Math.round(Number(decimals.value)||0)));decimals.value=m.decimals;save();draw();};
+       el(row,"button","×").onclick=()=>{mini.splice(index,1);save();updateMini();draw();};
+     });
+     let add=miniPanel.querySelector("button.ws-add");
+@@ -198,7 +206,7 @@
+       if(m.type==="gauge"){ctx.beginPath();ctx.arc(x+size/2,y+height*.73,size*.31,Math.PI,2*Math.PI);ctx.strokeStyle="#294454";ctx.stroke();ctx.beginPath();ctx.arc(x+size/2,y+height*.73,size*.31,Math.PI,Math.PI*(1+f));ctx.strokeStyle="#82d8f4";ctx.stroke();}
+       if(m.type==="graph"){const all=series[m.key]||[];let lo=0,hi=all.length;while(lo<hi){const mid=(lo+hi)>>1;if(all[mid][0]<at-60)lo=mid+1;else hi=mid;}const dat=[];for(let i=lo;i<all.length&&all[i][0]<=at;i++)dat.push(all[i]);ctx.beginPath();dat.forEach(([tt,vv],i)=>{const xx=x+size*.06+(tt-at+60)/60*size*.88,yy=y+height*.61-Math.max(0,Math.min(1,vv/m.max))*height*.31;i?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy);});ctx.stroke();}
+       ctx.fillStyle="#82d8f4";ctx.font="bold "+Math.max(12,size*(m.type==="number"?.24:.12))+"px sans-serif";
+-      ctx.fillText(v==null?"—":numberFormat.format(v)+" "+unit(m.key),x+size/2,y+height*(m.type==="number"?.72:.90),size*.92);
++      ctx.fillText(v==null?"—":fixedFormats[decimalCount(m)].format(v)+" "+unit(m.key),x+size/2,y+height*(m.type==="number"?.72:.90),size*.92);
+     }
+     const p=timePosition(points,at);if(!p){ctx.fillStyle="#000b";ctx.fillRect(0,h/2-18,w,36);ctx.textAlign="center";ctx.font="16px sans-serif";ctx.fillStyle="white";ctx.fillText(t("Bez platné polohy","No valid position"),w/2,h/2+5);}
+     if(credits){ctx.textAlign="left";ctx.font=Math.max(10,w*.01)+"px sans-serif";ctx.fillStyle="#000c";ctx.fillRect(0,h-40,w,40);ctx.fillStyle="white";ctx.fillText(String(sources[+selector.value]?.attribution||baseCredit).replace(/<[^>]*>/g,""),6,h-24,w-12);ctx.fillText(terrainCredit,6,h-8,w-12);}
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-24 15:56:02.935579969 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 08:08:58.550283033 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.49";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.50";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-24 15:56:02.935238314 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 08:10:05.402131039 +0100
+@@ -1,7 +1,8 @@
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.49";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.49";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.49";
+-import { rideColor } from "./route-map.js?v=0.1.49";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.50";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.50";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.50";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.50";
++import { rideColor } from "./route-map.js?v=0.1.50";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -162,7 +163,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.49", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.50", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, overview},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -389,10 +390,11 @@
+       this.element(category, "option", "Všechny kategorie").value = "";
+       categories.sort((a, b) => a.localeCompare(b, "cs"));
+       for (const name of categories) {
+-        this.element(category, "option", name || "Bez kategorie").value = `folder:${name}`;
++        this.element(category, "option", categoryLabel(name,(a,b)=>this.t(a,b))).value = `folder:${name}`;
+       }
+       const preferred = localStorage.getItem(categoryKey) || "";
+-      category.value = [...category.options].some(option => option.value === preferred) ? preferred : "";
++      const equivalent=[...category.options].find(option=>option.value.toLocaleLowerCase()===preferred.toLocaleLowerCase())?.value;
++      category.value = equivalent||"";
+       selectedCategory = category.value;
+       category.onchange = () => {
+         localStorage.setItem(categoryKey, category.value);
+@@ -566,7 +568,7 @@
+         else this.mapRideIds.delete(ride.id);
+         drawOverviewMap();
+       };
+-      const button = this.element(row, "button", `${ride.recovered ? "Rekonstruovaná · " : ""}${ride.name ? ride.name + " · Upravená · " : ""}${label} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
++      const button = this.element(row, "button", `${ride.recovered ? "Rekonstruovaná · " : ""}${ride.name ? ride.name + " · Upravená · " : ""}${label}${ride.activity_types?.length ? " · "+ride.activity_types.map(name=>categoryLabel(name,(a,b)=>this.t(a,b))).join(" / ") : ""} · ${this.display(ride.distance_km, "km")} · ${this.duration(ride.duration_s)}${this.rideIdentity(ride) ? " · " + this.rideIdentity(ride) : ""}`);
+       const dot = document.createElement("span");
+       dot.setAttribute("aria-hidden", "true");
+       dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:${rideColor(ride.id)}`;
+@@ -878,6 +880,7 @@
+     this.element(this.body, "strong", summary.start_at ? new Date(summary.start_at).toLocaleString("cs-CZ") : this.state.state);
+     this.element(this.body, "div", `${this.display(summary.distance_km, "km")} (${summary.distance_source || "—"}) · ${this.duration(summary.duration_s)}`);
+     this.element(this.body, "div", `GPS ${this.display(summary.distance_gps_km, "km")} · Odometr ${this.display(summary.odo_start_km, "km")} → ${this.display(summary.odo_end_km, "km")}`);
++    if(summary.activity_types?.length)this.element(this.body,"div",this.t("Typ aktivity: ","Activity type: ")+summary.activity_types.map(name=>categoryLabel(name,(a,b)=>this.t(a,b))).join(" / "));
+     const ride={...summary,id:this.state.state};
+     if(this._hass.user?.is_admin) linksPanel(this.body,this._hass,ride,this._hass.states["sensor.wondershift_view_kniha_jizd"]?.attributes?.rides||[],()=>{},(a,b)=>this.t(a,b));
+     if(this.state.attributes.linked_sources?.length)this.element(this.body,"div",this.t("Doplněno z: ","Linked from: ")+this.state.attributes.linked_sources.join(" · "));
+@@ -921,10 +924,27 @@
+     const features = attributes.map_geojson?.features || [];
+     const tracks = features.filter(item => item.properties.kind === "track")
+       .map(item => ({points: item.geometry.coordinates, color: "#0277bd"}));
+-    const markers = features.filter(item => item.properties.kind !== "track");
++    const allMeta=attributes.parameters||{};
++    const showUnknown=localStorage.getItem("wondershift-show-unknown-fit")==="true";
++    if(Object.keys(allMeta).some(unknownSportKey)){
++      const wrap=this.element(this.body,"label");
++      const toggle=this.element(wrap,"input");toggle.type="checkbox";toggle.checked=showUnknown;
++      wrap.append(" "+this.t("Zobrazovat neznámé parametry FIT","Show unknown FIT fields"));
++      toggle.onchange=()=>{localStorage.setItem("wondershift-show-unknown-fit",String(toggle.checked));this.render();};
++    }
++    const available=k=>showUnknown||!unknownSportKey(k);
++    const markers = features.filter(item => item.properties.kind !== "track" && available(item.properties.kind))
++      .map(item=>{
++        const kind=item.properties.kind;
++        const split=kind.match(/^(min|max)_param:(.*)$/);
++        if(!split||!allMeta[split[2]])return item;
++        const key=split[2],info=allMeta[key],label=sportLabel(key,info.label,(a,b)=>this.t(a,b));
++        if(label===info.label)return item;
++        return {...item,properties:{...item.properties,Název:(split[1]==="min"?"Min. ":"Max. ")+label}};
++      });
+     const charts = this.state.attributes.charts || {};
+-    const parameterSeries=attributes.parameter_series||{};
+-    const meta=attributes.parameters||{};
++    const parameterSeries=Object.fromEntries(Object.entries(attributes.parameter_series||{}).filter(([k])=>available(k)));
++    const meta=Object.fromEntries(Object.entries(allMeta).filter(([k])=>available(k)).map(([k,v])=>[k,{...v,label:sportLabel(k,v.label,(a,b)=>this.t(a,b))}]));
+     const speedLabel=this.element(this.body,"label",this.t("Rychlost","Speed")+" ");
+     const speedMode=this.element(speedLabel,"select");
+     for(const [id,label] of [["auto",this.t("Automaticky (CAN → GPS)","Automatic (CAN → GPS)")],["can","CAN"],["gps","GPS"],["both",this.t("Porovnání CAN/GPS","Compare CAN/GPS")]])
+@@ -947,7 +967,8 @@
+       const input = this.element(row, "input");
+       input.type = "checkbox";
+       const storageKey = `wondershift-analysis-${key}`;
+-      input.checked = (localStorage.getItem(storageKey) ?? String(defaultValue)) === "true";
++      const legacyKey=legacySportKey(key);
++      input.checked = (localStorage.getItem(storageKey) ?? (legacyKey!==key?localStorage.getItem(`wondershift-analysis-${legacyKey}`):null) ?? String(defaultValue)) === "true";
+       row.append(this.t(label,Object.hasOwn(UI_EN,label)?UI_EN[label]:label));
+       input.onchange = () => {
+         localStorage.setItem(storageKey, String(input.checked));
+@@ -965,7 +986,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.49");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.50");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples);
+     for(const key of ["min_speed_can","max_speed_can","min_speed_gps","max_speed_gps","min_param:speed_auto","max_param:speed_auto"]){
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.50/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/manifest.json	2026-12-24 15:56:02.944000169 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/manifest.json	2026-12-25 08:08:58.550414001 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.49",
++  "version": "0.1.50",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/custom_components/wondershift_view/ride_parameters.py WonderShift-View-v0.1.50/custom_components/wondershift_view/ride_parameters.py
+--- WonderShift-View-v0.1.49/custom_components/wondershift_view/ride_parameters.py	2026-12-24 08:56:11.026129951 +0100
++++ WonderShift-View-v0.1.50/custom_components/wondershift_view/ride_parameters.py	2026-12-25 08:07:44.973228631 +0100
+@@ -4,6 +4,10 @@
+ 
+ UNITS = {"SPEED_KMH":"km/h","RPM":"rpm","LEAN_DEG":"°","ODO_KM":"km","THROTTLE_PCT":"%","COOLANT_C":"°C","AMBIENT_C":"°C"}
+ 
++SPORT_LABELS={"heart_rate":"Heart rate","hr":"Heart rate","cadence":"Cadence","cad":"Cadence",
++              "distance":"Distance","temperature":"Temperature","atemp":"Air temperature",
++              "wtemp":"Water temperature","power":"Power","fractional_cadence":"Fractional cadence",
++              "cycle_length16":"Cycle length"}
+ def numeric(value):
+     return value if type(value) in (int,float) and math.isfinite(value) else None
+ 
+@@ -18,7 +22,7 @@
+     ):
+         if numeric(value) is not None:
+             yield key,label,unit,value
+-    for group in ("moto","esp","state","dbc","gps"):
++    for group in ("moto","esp","state","dbc","gps","fit","gpx"):
+         fields = props.get(group) or {}
+         if not isinstance(fields,dict): continue
+         for key, raw in fields.items():
+@@ -26,12 +30,15 @@
+             if (group=="moto" and key in ("SPEED_KMH","RPM")) or (group=="gps" and key=="gps_speed_mps"):
+                 continue
+             unit = UNITS.get(key,"")
+-            if group=="dbc":
++            if group in ("dbc","fit","gpx"):
+                 if not isinstance(raw,dict) or raw.get("mapped") is False: continue
+                 unit = str(raw.get("unit") or "")[:40]
+                 raw = raw.get("value")
+             if numeric(raw) is not None:
+-                yield f"{group}:{key}",f"{key} · {group}",unit,raw
++                label = SPORT_LABELS.get(key,key.replace("_"," ")) if group in ("fit","gpx") else key
++                if group in ("fit","gpx") and key.startswith("unknown_"):
++                    label="Unknown field "+key.removeprefix("unknown_")
++                yield f"{group}:{key}",f"{label} · {group.upper() if group in ('fit','gpx') else group}",unit,raw
+ 
+ def gpx_telemetry(root):
+     """Samostatné časované WW vzorky, včetně vzorků bez GPS."""
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/tests/activity-labels.test.mjs WonderShift-View-v0.1.50/tests/activity-labels.test.mjs
+--- WonderShift-View-v0.1.49/tests/activity-labels.test.mjs	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.50/tests/activity-labels.test.mjs	2026-12-25 08:10:05.416702105 +0100
+@@ -0,0 +1,15 @@
++import assert from "node:assert/strict";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey,upgradedSportKey} from "../custom_components/wondershift_view/frontend/activity-labels.js";
++const cs=(a,b)=>a,en=(a,b)=>b;
++assert.equal(categoryLabel("Kolo",en),"Cycling");
++assert.equal(categoryLabel("",cs),"Bez kategorie");
++assert.equal(categoryLabel("Rodina",en),"Rodina");
++assert.equal(sportLabel("fit:heart_rate","Heart rate · FIT",cs),"Tepová frekvence · FIT");
++assert.equal(sportLabel("linked:a.fit:fit:heart_rate","Heart rate · FIT · a.fit",cs),"Tepová frekvence · FIT · a.fit");
++assert.equal(sportLabel("dbc:heart_rate","heart_rate · dbc",cs),"heart_rate · dbc");
++assert.equal(unknownSportKey("max_param:linked:a.fit:fit:unknown_135"),true);
++assert.equal(unknownSportKey("dbc:unknown_135"),false);
++assert.equal(legacySportKey("graph-fit:heart_rate"),"graph-dbc:heart_rate");
++assert.equal(upgradedSportKey("dbc:heart_rate",["fit:heart_rate"]),"fit:heart_rate");
++assert.equal(upgradedSportKey("dbc:heart_rate",["dbc:heart_rate","fit:heart_rate"]),"dbc:heart_rate");
++console.log("PASS activity labels, unknown visibility, saved preference keys.");
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/tests/replay-ui.test.mjs WonderShift-View-v0.1.50/tests/replay-ui.test.mjs
+--- WonderShift-View-v0.1.49/tests/replay-ui.test.mjs	2026-12-24 15:59:34.354503379 +0100
++++ WonderShift-View-v0.1.50/tests/replay-ui.test.mjs	2026-12-25 08:10:53.846644607 +0100
+@@ -43,6 +43,12 @@
+ const camera=elements().find(x=>x["aria-label"]==="Camera mode");
+ const slider=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
+ assert.equal(camera.value,"follow");assert.equal(byLabel("Show highlights").checked,false);
++assert.ok(labels.some(x=>x==="20.0 km/h"||x==="20,0 km/h")); // fixed one decimal for speed
++assert.ok(labels.includes("100 m")); // fixed zero decimals for height
++const decimals=elements().find(x=>x.tag==="label"&&x.textContent.trim()==="Decimals").children[0];
++decimals.value=2;decimals.onchange();
++assert.ok(labels.some(x=>x==="20.00 km/h"||x==="20,00 km/h"));
++assert.equal(JSON.parse(storage["wondershift-replay3d-v1"]).mini[0].decimals,2);
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
+ camera.value="film";camera.onchange();
+ for(const label of ["Show highlights","Reveal route progressively","Overview at finish"]){const n=byLabel(label);n.checked=true;n.onchange();}
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/tests/test_activity_types.py WonderShift-View-v0.1.50/tests/test_activity_types.py
+--- WonderShift-View-v0.1.49/tests/test_activity_types.py	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.50/tests/test_activity_types.py	2026-12-25 08:10:05.409619570 +0100
+@@ -0,0 +1,76 @@
++"""Test typů aktivity, zdrojů parametrů a regrese časového párování."""
++from datetime import datetime, timezone
++from pathlib import Path
++from unittest.mock import patch
++from types import SimpleNamespace
++import sys, tempfile, json, unittest
++from test_archive_identity import read_ride, Archive, GPX
++from view_test.activity_types import summary_of, categories
++from view_test.fit_reader import fit_geojson
++from view_test.record_links import combine
++from view_test.ride_parameters import parameters
++
++class Frame:
++    def __init__(self,name,**values):
++        self.name=name
++        self.fields=[SimpleNamespace(name=k,value=v,units={"heart_rate":"bpm","cadence":"rpm"}.get(k,"")) for k,v in values.items()]
++
++class Reader:
++    def __init__(self,*args,**kwargs):pass
++    def __enter__(self):
++        now=datetime(2026,1,1,tzinfo=timezone.utc)
++        return iter([Frame("sport",sport="cycling",sub_sport="generic"),
++           Frame("record",timestamp=now,position_lat=int(50/180*2**31),position_long=int(14/180*2**31),heart_rate=110,unknown_135=50,enhanced_altitude=200),
++           Frame("record",timestamp=now.replace(second=1),heart_rate=120,enhanced_altitude=210),
++           Frame("record",timestamp=now.replace(second=2),position_lat=int(50.001/180*2**31),position_long=int(14.001/180*2**31),heart_rate=130,enhanced_altitude=220),
++           Frame("session",sport="cycling",sub_sport="generic")])
++    def __exit__(self,*args):pass
++
++class ActivityTests(unittest.TestCase):
++    def test_categories(self):
++        self.assertEqual(summary_of(["cycling"])["activity_types"],["Kolo"])
++        self.assertEqual(summary_of([2])["activity_types"],["Kolo"])
++        self.assertEqual(summary_of(["motorcycling"])["activity_types"],["Moto"])
++        self.assertEqual(summary_of(["cross_country_skiing"])["activity_types"],["Běžky"])
++        self.assertEqual(summary_of(["generic"]),{})
++        self.assertFalse(summary_of(["unknown_123"]).get("activity_types"))
++        self.assertEqual(categories("",{}),[""])
++        self.assertEqual(categories("Garmin",summary_of(["cycling"])),["Garmin","Kolo"])
++        self.assertEqual(categories("moto",summary_of(["motorcycling"])),["Moto"])
++        self.assertEqual(categories("Rodina",{}),["Rodina"])
++    def test_gpx_and_archive(self):
++        with tempfile.TemporaryDirectory() as work:
++            folder=Path(work)/"Garmin";folder.mkdir()
++            root=Path(work)
++            p=folder/"a.gpx";p.write_text(GPX.format(metadata="").replace("<trk>","<trk><type>cycling</type>").replace("<ele>200</ele>","<ele>200</ele><extensions><hr>120</hr></extensions>"))
++            d=read_ride(p,timezone.utc,detail=True)
++            self.assertEqual(d["summary"]["activity_types"],["Kolo"])
++            self.assertEqual(d["parameter_series"]["gpx:hr"],[[0,120]])
++            self.assertNotIn("dbc:hr",d["parameter_series"])
++            (root/"plain.gpx").write_text(GPX.format(metadata=""))
++            a=Archive(root,root/"index.sqlite",timezone.utc)
++            rides,errors=a.scan()
++            self.assertEqual(errors,0)
++            by_id={r["id"]:r for r in rides}
++            self.assertEqual(by_id["Garmin/a"]["categories"],["Garmin","Kolo"])
++            self.assertEqual(by_id["plain"]["categories"],[""])
++    def test_fit_reader_and_link(self):
++        decoder=SimpleNamespace(FitReader=Reader,FitDataMessage=Frame,FitError=Exception,CrcCheck=SimpleNamespace(RAISE=1),ErrorHandling=SimpleNamespace(RAISE=1))
++        with tempfile.TemporaryDirectory() as work, patch.dict(sys.modules,{"fitdecode":decoder}):
++            root=Path(work);p=root/"a.fit";p.write_bytes(b"fixture")
++            d=read_ride(p,timezone.utc,detail=True)
++            self.assertEqual(d["summary"]["activity_types"],["Kolo"])
++            self.assertEqual(d["parameter_series"]["fit:heart_rate"],[[0,110],[1,120],[2,130]])
++            self.assertEqual(d["parameters"]["fit:heart_rate"]["label"],"Heart rate · FIT")
++            self.assertEqual(d["parameters"]["fit:unknown_135"]["label"],"Unknown field 135 · FIT")
++            self.assertEqual(d["parameter_series"]["height"],[[0,200],[1,210],[2,220]])
++            main={**d,"summary":{**d["summary"],"activity_types":["Moto"]}}
++            result=combine(main,[({"id":"a.fit","offset":0},d)],{"position":"main"})
++            self.assertEqual(result["summary"]["activity_types"],["Moto"])
++            self.assertIn("linked:a.fit:fit:heart_rate",result["parameter_series"])
++            self.assertNotIn("linked:a.fit:fit:heart_rate",main["parameter_series"])
++    def test_motorcycle_telemetry_only(self):
++        rows=[{"type":"Feature","geometry":None,"properties":{"kind":"sample","time":"2026-01-01T10:00:00Z","moto":{"RPM":1200}}}]
++        d=read_ride(Path("m.geojson"),timezone.utc,detail=True,data={"type":"FeatureCollection","features":rows})
++        self.assertEqual(d["summary"]["activity_types"],["Moto"])
++        self.assertEqual(list(parameters({"dbc":{"heart_rate":{"value":100,"unit":"bpm"}}},None))[0][0],"dbc:heart_rate")
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/tests/test_archive_identity.py WonderShift-View-v0.1.50/tests/test_archive_identity.py
+--- WonderShift-View-v0.1.49/tests/test_archive_identity.py	2026-12-24 08:52:09.926590260 +0100
++++ WonderShift-View-v0.1.50/tests/test_archive_identity.py	2026-12-25 08:10:05.402329357 +0100
+@@ -64,7 +64,7 @@
+             self.assertEqual(rides[0]["vehicle_vins"],["ABC1234"])
+             self.assertNotIn("bridge_macs",archive.detail("ride")["summary"])
+             with archive.connect() as db:
+-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
++                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
+ 
+     def test_strip_legacy_mac_without_rescan(self):
+         with tempfile.TemporaryDirectory() as work:
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_49_to_0_1_50.patch' WonderShift-View-v0.1.49/tests/test_fit_links_maps.py WonderShift-View-v0.1.50/tests/test_fit_links_maps.py
+--- WonderShift-View-v0.1.49/tests/test_fit_links_maps.py	2026-12-24 10:54:05.977952943 +0100
++++ WonderShift-View-v0.1.50/tests/test_fit_links_maps.py	2026-12-25 08:09:06.948452650 +0100
+@@ -23,7 +23,7 @@
+             d=read_ride(p,timezone.utc,detail=True)
+             self.assertAlmostEqual(d["route_points"][0][0],14,places=5)
+             self.assertAlmostEqual(d["route_points"][0][1],50,places=5)
+-            self.assertEqual(d["parameter_series"]["dbc:heart_rate"],[[0,110],[1,111],[2,112]])
++            self.assertEqual(d["parameter_series"]["fit:heart_rate"],[[0,110],[1,111],[2,112]])
+             self.assertEqual(d["summary"]["duration_s"],2)
+             self.assertEqual(d["parameter_series"]["height"][0][1],200)
+             gz=Path(directory)/"track.fit.gz";gz.write_bytes(gzip.compress(fit_bytes()))
+@@ -38,7 +38,7 @@
+             main={"summary":dict(d["summary"]),"route_points":[],"parameters":{},"parameter_series":{},"charts":{},"map_geojson":{"features":[]}}
+             r=combine(main,[({"id":"track.fit","offset":0},d)],{"position":"auto"})
+             self.assertEqual(len(r["route_points"]),3)
+-            self.assertIn("linked:track.fit:dbc:heart_rate",r["parameter_series"])
++            self.assertIn("linked:track.fit:fit:heart_rate",r["parameter_series"])
+             self.assertFalse(main["route_points"])
+             entries=[{"id":k,**d["summary"]} for k in ("a","b")]
+             self.assertIn("a",validate_links({"a":{"sources":[{"id":"b","offset":0}]}},entries))

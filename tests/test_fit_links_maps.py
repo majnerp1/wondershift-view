@@ -23,7 +23,7 @@ class NewFeatures(unittest.TestCase):
             d=read_ride(p,timezone.utc,detail=True)
             self.assertAlmostEqual(d["route_points"][0][0],14,places=5)
             self.assertAlmostEqual(d["route_points"][0][1],50,places=5)
-            self.assertEqual(d["parameter_series"]["dbc:heart_rate"],[[0,110],[1,111],[2,112]])
+            self.assertEqual(d["parameter_series"]["fit:heart_rate"],[[0,110],[1,111],[2,112]])
             self.assertEqual(d["summary"]["duration_s"],2)
             self.assertEqual(d["parameter_series"]["height"][0][1],200)
             gz=Path(directory)/"track.fit.gz";gz.write_bytes(gzip.compress(fit_bytes()))
@@ -38,7 +38,7 @@ class NewFeatures(unittest.TestCase):
             main={"summary":dict(d["summary"]),"route_points":[],"parameters":{},"parameter_series":{},"charts":{},"map_geojson":{"features":[]}}
             r=combine(main,[({"id":"track.fit","offset":0},d)],{"position":"auto"})
             self.assertEqual(len(r["route_points"]),3)
-            self.assertIn("linked:track.fit:dbc:heart_rate",r["parameter_series"])
+            self.assertIn("linked:track.fit:fit:heart_rate",r["parameter_series"])
             self.assertFalse(main["route_points"])
             entries=[{"id":k,**d["summary"]} for k in ("a","b")]
             self.assertIn("a",validate_links({"a":{"sources":[{"id":"b","offset":0}]}},entries))

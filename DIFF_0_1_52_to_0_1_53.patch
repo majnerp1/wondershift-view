@@ -1,0 +1,473 @@
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/README.md WonderShift-View-v0.1.53/README.md
+--- WonderShift-View-v0.1.52/README.md	2026-12-25 08:38:15.326736774 +0100
++++ WonderShift-View-v0.1.53/README.md	2026-12-25 08:47:03.060179664 +0100
+@@ -1,9 +1,16 @@
+-# WonderShift View 0.1.52
++# WonderShift View 0.1.53
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.53 — hodnoty na značkách a při tisku
++
++- Vystředěné zkratky ve všech kulatých značkách, malý trojúhelník u horního/dolního okraje. Volba **Zobrazovat hodnoty u značek** v 2D (výchozí vypnuto).
++- Hodnota a menší jednotka v zaobleném políčku stejné šířky jako kolečko. V MapLibre 3D i ve videu standardně viditelné; Google 3D použije vlastní značku, pokud ji API nabízí, jinak nativní popisek s hodnotou.
++- JPG a PDF zahrnují hodnoty automaticky, i když je interaktivní 2D mapa skrývá. Při kolizi se značky odsunou a propoj značky vede ke skutečnému místu. Pokud se nevejdou, export připojí seznam značek.
++- ABS zůstává bez trojúhelníku a bez prázdného políčka hodnoty.
++
+ ## 0.1.52 — sjednocené značky extrémů
+ 
+ - Bílé kulaté 2D značky s výraznou zkratkou veličiny a malým trojúhelníkem nahoře (max., oranžová) nebo dole (min., modrá). Start a cíl se nemění. Zaznamenaný zásah ABS je fialové kolečko ABS bez trojúhelníku (nikoli min./max.) a v 3D samostatná volitelná událost.
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/extreme-markers.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/extreme-markers.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/extreme-markers.js	2026-12-25 08:38:15.323129054 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/extreme-markers.js	2026-12-25 08:46:14.700296338 +0100
+@@ -26,23 +26,48 @@
+   return {edge,color:extremeColor(edge),short:abbreviation(kind),triangle:edge==="min"?"▼":"▲"};
+ }
+ export const markerSize=36;
+-const textSize=short=>short.length<=3?15:short.length===4?12.8:10.8;
+-// Všechny zkratky jsou omezené na písmena/číslice a schválené pevné zkratky.
+-export function extremeSvg(style){
++export const valueHeight=26;
++const textSize=short=>short.length<=3?14:short.length===4?11.8:10;
++const escapeText=value=>String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
++// Hodnota a jednotka z existujícího detailu; bez odhadování chybějících dat.
++export function markerValue(properties){
++  if(!extremeKind(properties?.kind))return null;
++  if(properties.Úhel_deg!=null&&Number.isFinite(Number(properties.Úhel_deg)))return {number:String(properties.Úhel_deg),unit:"°"};
++  const match=String(properties.Hodnota??"").trim().match(/^([−+-]?[\d]+(?:[.,]\d+)?(?:[eE][+-]?\d+)?)\s*(.*)$/);
++  return match?{number:match[1],unit:match[2]}:null;
++}
++export function badgeHeight(value){return markerSize+(value?valueHeight:0);}
++export function extremeSvg(style,value=null,stem=0){
+   const {edge,color,short}=style,min=edge==="min",event=edge==="event";
+-  const triangle=event?"":`<path d="${min?"M14 24 L22 24 L18 30 Z":"M14 12 L22 12 L18 6 Z"}" fill="${color}"/>`;
+-  const width=short.length>=3?` textLength="${Math.min(26,short.length*8.6)}" lengthAdjust="spacingAndGlyphs"`:"";
+-  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16.8" fill="white" stroke="${color}" stroke-width="1.5"/>${triangle}<text x="18" y="${event?23:min?21:26}" text-anchor="middle" fill="${color}" font-family="Arial,sans-serif" font-weight="700" font-size="${textSize(short)}"${width}>${short}</text></svg>`;
++  if(event)value=null;
++  const triangle=event?"":`<path d="${min?"M15 27 L21 27 L18 31 Z":"M15 9 L21 9 L18 5 Z"}" fill="${color}"/>`;
++  const width=short.length>=3?` textLength="${Math.min(25,short.length*8)}" lengthAdjust="spacingAndGlyphs"`:"";
++  const height=badgeHeight(value);
++  const numberSize=value?Math.min(12,48/Math.max(1,String(value.number).length)):12;
++  const unitSize=value?Math.min(8,45/Math.max(1,String(value.unit).length)):8;
++  const box=value?`<rect x="1.1" y="37.5" width="33.8" height="23.4" rx="4" fill="white" stroke="${color}" stroke-width="1.4"/><text x="18" y="${value.unit?48:53}" text-anchor="middle" fill="${color}" font-family="Arial,sans-serif" font-weight="700" font-size="${numberSize}">${escapeText(value.number)}</text>${value.unit?`<text x="18" y="57.5" text-anchor="middle" fill="${color}" font-family="Arial,sans-serif" font-size="${unitSize}">${escapeText(value.unit)}</text>`:""}`:"";
++  const line=stem?`<path d="M18 ${height} V${height+stem-2}" stroke="${color}" stroke-width="1.5"/><circle cx="18" cy="${height+stem-2}" r="2" fill="${color}"/>`:"";
++  return `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="${height+stem}" viewBox="0 0 36 ${height+stem}" aria-hidden="true"><circle cx="18" cy="18" r="16.8" fill="white" stroke="${color}" stroke-width="1.5"/>${triangle}<text x="18" y="18" dominant-baseline="central" text-anchor="middle" fill="${color}" font-family="Arial,sans-serif" font-weight="700" font-size="${textSize(short)}"${width}>${escapeText(short)}</text>${box}${line}</svg>`;
+ }
+-export function paintExtreme(ctx,x,y,style,size=markerSize){
++export function paintExtreme(ctx,x,y,style,size=markerSize,value=null){
+   const min=style.edge==="min",event=style.edge==="event";
++  if(event)value=null;
+   ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/36,size/36);
+   ctx.fillStyle="#fff";ctx.strokeStyle=style.color;ctx.lineWidth=1.5;
+   ctx.beginPath();ctx.arc(18,18,16.8,0,Math.PI*2);ctx.fill();ctx.stroke();
+   ctx.fillStyle=style.color;
+-  if(!event){ctx.beginPath();ctx.moveTo(14,min?24:12);ctx.lineTo(22,min?24:12);ctx.lineTo(18,min?30:6);ctx.closePath();ctx.fill();}
+-  ctx.font="bold "+textSize(style.short)+"px Arial,sans-serif";ctx.textAlign="center";ctx.textBaseline="alphabetic";
+-  ctx.fillText(style.short,18,event?23:min?21:26,26);ctx.restore();
++  if(!event){ctx.beginPath();ctx.moveTo(15,min?27:9);ctx.lineTo(21,min?27:9);ctx.lineTo(18,min?31:5);ctx.closePath();ctx.fill();}
++  ctx.font="bold "+textSize(style.short)+"px Arial,sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
++  ctx.fillText(style.short,18,18,25);
++  if(value){
++    ctx.fillStyle="#fff";ctx.strokeStyle=style.color;ctx.lineWidth=1.4;
++    ctx.beginPath();ctx.roundRect(1.1,37.5,33.8,23.4,4);ctx.fill();ctx.stroke();
++    ctx.fillStyle=style.color;ctx.textBaseline="alphabetic";
++    ctx.font="bold "+Math.min(12,48/Math.max(1,String(value.number).length))+"px Arial,sans-serif";
++    ctx.fillText(value.number,18,value.unit?48:53,27);
++    if(value.unit){ctx.font=Math.min(8,45/Math.max(1,String(value.unit).length))+"px Arial,sans-serif";ctx.fillText(value.unit,18,57.5,27);}
++  }
++  ctx.restore();
+ }
+ export const minChoice=key=>"@min:"+key;
+ export const choiceKey=key=>key.startsWith("@min:")?key.slice(5):key;
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 08:37:01.702473100 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 08:47:03.059423795 +0100
+@@ -1,4 +1,4 @@
+-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.52";
++import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.53";
+ /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const wrap=v=>((v+180)%360+360)%360-180;
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 08:38:15.326464694 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 08:47:17.615117841 +0100
+@@ -1,8 +1,8 @@
+-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey} from "./extreme-markers.js?v=0.1.52";
+-import {upgradedSportKey} from "./activity-labels.js?v=0.1.52";
++import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.53";
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.53";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.52";
+-import {mapSources} from "./view-settings.js?v=0.1.52";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.53";
++import {mapSources} from "./view-settings.js?v=0.1.53";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+@@ -115,7 +115,6 @@
+   }
+   updateMarks();
+   const save=()=>localStorage.setItem(preference,JSON.stringify({camera:camera.value,reveal:reveal.checked,finishOverview:finishOverview.checked,showHighlights:showHighlights.checked,highlightKeys:[...chosen],source:sources[Number(selector.value)]?.name,follow:follow.checked,tilt:+tilt.value,zoom:+zoom.value,quality:quality.value,rate:+rate.value,mini,showMini:showMini.checked}));
+-  const numberFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
+   let map=null,googleMap=null,googleApi=null,googleLines=[],googleMarkers=[],googlePosition=null,markerSignature="",routeStamp=null,sceneOverview=false,loaded=false,disposed=false,at=0,playing=false,frame=0,last=0,previousHeading=0,recording=null,generation=0;
+   let cameraState=null,cameraTime=0,lastGoogleDraw=-Infinity,googleLastView=null;
+   const resetCamera=()=>{cameraState=null;cameraTime=0;googleLastView=null;lastGoogleDraw=-Infinity;};
+@@ -143,7 +142,9 @@
+   const fullLines=tracks.filter(x=>x.points.length>1).map(x=>x.points);
+   const geoLines=lines=>({type:"FeatureCollection",features:lines.map(coords=>({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:coords}}))});
+   const markColor=m=>m.key==="@event:abs"?eventColor:m.key==="@start"?"#15803d":m.key==="@finish"?"#b91c1c":extremeColor(choiceEdge(m.key));
+-  const labelMark=m=>m.key==="@event:abs"?"ABS":m.value==null?markName(m.key):(choiceEdge(m.key)==="min"?"▼ ":"▲ ")+abbreviation(choiceKey(m.key))+" · "+numberFormat.format(m.value)+" "+unit(choiceKey(m.key));
++  const badgeStyle=m=>m.key==="@event:abs"?extremeStyle("abs"):m.value==null?null:extremeStyle(choiceEdge(m.key)+"_param:"+choiceKey(m.key));
++  const badgeValue=m=>m.value==null?null:{number:fixedFormats[defaultDecimals(choiceKey(m.key))].format(m.value),unit:unit(choiceKey(m.key))};
++  const labelMark=m=>m.key==="@event:abs"?"ABS":m.value==null?markName(m.key):(choiceEdge(m.key)==="min"?"▼ ":"▲ ")+abbreviation(choiceKey(m.key))+" · "+badgeValue(m).number+" "+badgeValue(m).unit;
+   function overviewCamera(){
+     if(!bounds)return {center:points[0]?.slice(1,3)||[0,0],zoom:+zoom.value};
+     const [[west,south],[east,north]]=bounds;
+@@ -199,9 +200,19 @@
+     const active=activeMarks(),signature=JSON.stringify(active);
+     if(signature===markerSignature)return;markerSignature=signature;
+     googleMarkers.forEach(n=>n.remove());googleMarkers=[];
+-    if(!googleApi.Marker3DElement)return;
++    if(!googleApi.Marker3DElement&&!googleApi.MarkerElement)return;
+     for(const m of active){
+       const [lng,lat]=m.coord;
++      const style=badgeStyle(m);
++      // V novém Google API je vlastní HTML značka dostupná; starší verze
++      // zachovají ověřené nativní špendlíky s textem včetně jednotky.
++      if(style&&googleApi.MarkerElement){
++        try{
++          const n=new googleApi.MarkerElement({position:{lat,lng,altitude:3},altitudeMode:"RELATIVE_TO_GROUND",anchorLeft:"-50%",anchorTop:"-100%",title:labelMark(m)});
++          const visual=document.createElement("div");visual.style.cssText="line-height:0;pointer-events:none";visual.innerHTML=extremeSvg(style,badgeValue(m),24);n.append(visual);googleMap.append(n);googleMarkers.push(n);continue;
++        }catch{}
++      }
++      if(!googleApi.Marker3DElement)continue;
+       const n=new googleApi.Marker3DElement({position:{lat,lng,altitude:Math.max(20,40000000/2**(+zoom.value)*.025)},altitudeMode:"RELATIVE_TO_GROUND",extruded:true,label:labelMark(m),drawsWhenOccluded:true,sizePreserved:true});
+       if(googleApi.PinElement){try{n.append(new googleApi.PinElement({background:markColor(m),borderColor:"#ffffff",glyphColor:"#ffffff"}));}catch{}}
+       googleMap.append(n);googleMarkers.push(n);
+@@ -218,16 +229,25 @@
+     for(const m of activeMarks()){
+       const p=map.project(m.coord),x=p.x*sx-x0,y=p.y*sy-y0;
+       if(x<0||x>w||y<0||y>h)continue;
+-      const label=labelMark(m),bw=Math.min(w-8,ctx.measureText(label).width+18),bh=font*1.9;
+-      const cx=Math.max(bw/2+4,Math.min(w-bw/2-4,x));
+-      let top=Math.max(3,y-Math.max(38,h*.12)-bh);
+-      while(used.some(r=>cx+bw/2>r.x&&cx-bw/2<r.x+r.w&&top<r.y+r.h&&top+bh>r.y)&&top>bh+5)top-=bh+5;
+-      if(used.some(r=>cx+bw/2>r.x&&cx-bw/2<r.x+r.w&&top<r.y+r.h&&top+bh>r.y))continue;
++      const label=labelMark(m),style=badgeStyle(m),value=badgeValue(m);
++      const size=Math.max(36,Math.min(w*.09,Math.max(font*2.7,h*.08)));
++      const bw=style?size:Math.min(w-8,ctx.measureText(label).width+18),bh=style?badgeHeight(value)*size/markerSize:font*1.9;
++      const clampX=v=>Math.max(bw/2+4,Math.min(w-bw/2-4,v));
++      const initialTop=Math.max(3,Math.min(h-bh-4,y-Math.max(38,h*.12)-bh));
++      let cx=clampX(x),top=initialTop,found=false;
++      const overlaps=(xx,yy)=>used.some(r=>xx+bw/2+3>r.x&&xx-bw/2-3<r.x+r.w&&yy<r.y+r.h+3&&yy+bh+3>r.y);
++      for(let ring=0;ring<=5&&!found;ring++){
++        for(const [dx,dy] of ring===0?[[0,0]]:[[0,-ring],[-ring,0],[ring,0],[-ring,-ring],[ring,-ring],[0,ring],[-ring,ring],[ring,ring]]){
++          const xx=clampX(x+dx*(bw+8)),yy=initialTop+dy*(bh+6);
++          if(yy>=3&&yy+bh<h-3&&!overlaps(xx,yy)){cx=xx;top=yy;found=true;break;}
++        }
++      }
++      if(!found)continue;
+       used.push({x:cx-bw/2,y:top,w:bw,h:bh});
+       ctx.strokeStyle=markColor(m);ctx.lineWidth=Math.max(1.5,w*.0017);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,top+bh);ctx.lineTo(cx,top+bh);ctx.stroke();
+       ctx.fillStyle=markColor(m);ctx.beginPath();ctx.arc(x,y,Math.max(3,w*.004),0,2*Math.PI);ctx.fill();
+-      ctx.fillStyle="#fffffff5";ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);
+-      ctx.fillStyle=markColor(m);ctx.fillText(label,cx,top+bh/2,bw-10);
++      if(style){paintExtreme(ctx,cx,top+size/2,style,size,value);}
++      else{ctx.fillStyle="#fffffff5";ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);ctx.fillStyle=markColor(m);ctx.fillText(label,cx,top+bh/2,bw-10);}
+     }
+     ctx.textBaseline="alphabetic";
+   }
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/ride-export.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/ride-export.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 08:37:01.700761339 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 08:47:03.059136021 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,paintExtreme} from "./extreme-markers.js?v=0.1.52";
++import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.53";
+ export function download(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const link = document.createElement("a");
+@@ -166,10 +166,23 @@
+     context.strokeStyle = print && !print.useTrackColors ? "#d82129" : color;
+     context.stroke();
+   }
++  const occupied=[];let needsLegend=false;
+   for (const {geometry, properties} of markers) {
+     const {x, y} = point(geometry.coordinates);
+     const kind = properties.kind;
+-    const style=extremeStyle(kind);if(style){paintExtreme(context,x,y,style,print?32:36);continue;}
++    const style=extremeStyle(kind);
++    if(style){
++      const size=print?44:36,value=markerValue(properties),bh=badgeHeight(value)*size/markerSize;
++      const candidates=[[0,0]];
++      for(let ring=1;ring<=8;ring++)for(const [dx,dy] of [[1,0],[-1,0],[0,-1],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]])candidates.push([dx*ring*(size+4),dy*ring*(bh+4)]);
++      const fits=(r)=>r.x>=2&&r.y>=2&&r.x+r.w<=width-2&&r.y+r.h<=height-36&&!occupied.some(o=>r.x<o.x+o.w&&r.x+r.w>o.x&&r.y<o.y+o.h&&r.y+r.h>o.y);
++      let bx=x,by=y,placed=false;
++      for(const [dx,dy] of candidates){const r={x:x+dx-size/2,y:y+dy-size/2,w:size,h:bh};if(fits(r)){bx=x+dx;by=y+dy;placed=true;break;}}
++      if(!placed)needsLegend=true;
++      occupied.push({x:bx-size/2,y:by-size/2,w:size,h:bh});
++      if(bx!==x||by!==y){context.strokeStyle=style.color;context.lineWidth=1.2;context.beginPath();context.moveTo(x,y);context.lineTo(bx,by);context.stroke();}
++      paintExtreme(context,bx,by,style,size,value);continue;
++    }
+     const min = kind.startsWith("min_");
+     const color = kind === "start" ? "#15803d" : kind === "finish" ? "#b91c1c" :
+       min ? "#2563eb" : "#b45309";
+@@ -213,7 +226,7 @@
+   }
+   context.fillStyle = "#14222d";
+   context.fillText(source, left, height - 12, Math.max(1, width - left - 4));
+-  return canvas;
++  canvas.wondershiftNeedsLegend=needsLegend;return canvas;
+ }
+ 
+ function jpeg(canvas) {
+@@ -371,12 +384,35 @@
+   return canvas;
+ }
+ 
++// Pokud se značky do mapy nevejdou bez překrytí, hodnoty neztratíme:
++// připojíme čitelný seznam na samostatný list (nebo pod JPG).
++function markerLegendPages(markers,width,landscape=false){
++  const entries=markers.map(m=>({style:extremeStyle(m.properties.kind),props:m.properties})).filter(m=>m.style);
++  const pages=[],height=Math.round(width*(landscape?595/842:842/595)),scale=width/800,row=44;
++  const count=Math.max(1,Math.floor((height/scale-65)/row));
++  for(let offset=0;offset<entries.length;offset+=count){
++    const visible=entries.slice(offset,offset+count),canvas=document.createElement("canvas");
++    canvas.width=width;canvas.height=Math.round((65+visible.length*row)*scale);
++    const ctx=canvas.getContext("2d");ctx.scale(scale,scale);
++    ctx.fillStyle="#fff";ctx.fillRect(0,0,800,canvas.height/scale);
++    ctx.fillStyle="#14222d";ctx.font="bold 23px sans-serif";ctx.fillText("WonderShift · značky / markers",24,35);
++    visible.forEach(({style,props},i)=>{
++      const y=65+i*row;paintExtreme(ctx,44,y+17,style,32);
++      const v=markerValue(props);ctx.fillStyle=style.color;ctx.font="bold 16px sans-serif";ctx.textAlign="left";
++      ctx.fillText(props.Název||style.short,75,y+13,680);
++      ctx.fillStyle="#14222d";ctx.font="15px sans-serif";ctx.fillText([v?[v.number,v.unit].filter(Boolean).join(" "):null,props.Čas?new Date(props.Čas).toLocaleString():null].filter(Boolean).join(" · "),75,y+32,680);
++    });
++    pages.push(canvas);
++  }
++  return pages;
++}
+ export async function exportRideReport(format, map, tracks, markers, summary, charts, useLiveTiles = true) {
+   const exportedAt = new Date();
+   const mapImage = await exportMapImage(map, tracks, markers, summary, undefined, useLiveTiles);
+   const mapPage = await addReportHeader(mapImage, exportedAt);
+   const width = Math.max(1000, Math.min(1600, mapPage.width));
+   const images = [mapPage];
++  if(mapImage.wondershiftNeedsLegend)images.push(...markerLegendPages(markers,width));
+   for (const chart of charts) images.push(await chartPage(chart, width));
+   if (format !== "pdf") return jpeg(images.length === 1 ? mapPage : stackImages(images, width));
+ 
+@@ -483,5 +519,5 @@
+   const textStart = logo ? 36 : 10;
+   context.fillText(["WonderShift", ...summary].join("  ·  "), textStart, 20, width - textStart - 10);
+   context.drawImage(mapImage, 0, header, width, height);
+-  return exportPdf([page], landscape);
++  return exportPdf([page,...(mapImage.wondershiftNeedsLegend?markerLegendPages(markers,page.width,landscape):[])], landscape);
+ }
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/route-map.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-map.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 08:37:01.701859104 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 08:47:03.057913349 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.52";
++import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.53";
+ // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
+ export function rideColor(id) {
+   let hash = 0;
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/route-point-tooltip.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-point-tooltip.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 08:37:01.699479737 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 08:47:03.057219042 +0100
+@@ -1,4 +1,4 @@
+-import {extremeSvg,markerSize} from "./extreme-markers.js?v=0.1.52";
++import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.53";
+ function nearLine(points, cursor) {
+   for (let index = 0; index < points.length; index++) {
+     const start = points[Math.max(0, index - 1)];
+@@ -47,7 +47,7 @@
+       }
+       for(const items of groups.values())items.forEach((item,index)=>{
+         const shift=(index-(items.length-1)/2)*(markerSize+2);
+-        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style),iconSize:[markerSize,markerSize],iconAnchor:[markerSize/2-shift,markerSize/2]});
++        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,badgeHeight(item.value)],iconAnchor:[markerSize/2-shift,markerSize/2]});
+         const label=document.createElement("div");label.textContent=item.label;
+         const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(this.map);
+         marker.bindTooltip(label,{direction:"top",offset:[shift,-8]});
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 08:37:01.712363860 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 08:47:03.059861134 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.52";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.53";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 08:38:15.326131613 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 08:47:03.058910992 +0100
+@@ -1,9 +1,9 @@
+-import {customMarkerKind,extremeStyle,eventKey} from "./extreme-markers.js?v=0.1.52";
+-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.52";
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.52";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.52";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.52";
+-import { rideColor } from "./route-map.js?v=0.1.52";
++import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.53";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.53";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.53";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.53";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.53";
++import { rideColor } from "./route-map.js?v=0.1.53";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -38,7 +38,7 @@
+       date: this.dateKey(new Date())};
+   }
+ 
+-  async renderMap(host, tracks, markers = [], routePoints = [], overview = []) {
++  async renderMap(host, tracks, markers = [], routePoints = [], overview = [], showValues = false) {
+     const points = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
+     if (!points.length) {
+       host.textContent = "Žádná trasa k zobrazení.";
+@@ -115,7 +115,7 @@
+         const kind = marker.properties.kind;
+         if(customMarkerKind(kind)){
+           const [longitude,latitude]=marker.geometry.coordinates,p=marker.properties;
+-          extremeMarkers.push({lon:longitude,lat:latitude,style:extremeStyle(kind),
++          extremeMarkers.push({lon:longitude,lat:latitude,style:extremeStyle(kind),value:showValues?markerValue(p):null,
+             label:[p.Název,p.Hodnota||(p.Úhel_deg!=null?p.Úhel_deg+"°":p.Rychlost_kmh!=null?p.Rychlost_kmh+" km/h":null),p.Čas?new Date(p.Čas).toLocaleString():null].filter(Boolean).join(" · ")});
+           continue;
+         }
+@@ -170,7 +170,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.52", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.53", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, extremeMarkers, overview},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -993,9 +993,10 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.52");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.53");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+-    const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples);
++    const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
++    const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+     for(const key of ["min_speed_can","max_speed_can","min_speed_gps","max_speed_gps","min_param:speed_auto","max_param:speed_auto"]){
+       const auto=key.endsWith("speed_auto");
+       if((speedMode.value==="both"&&!auto)||(speedMode.value==="auto"&&auto)||(["can","gps"].includes(speedMode.value)&&key.endsWith("_"+speedMode.value))) continue;
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.53/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.52/custom_components/wondershift_view/manifest.json	2026-12-25 08:37:01.708308156 +0100
++++ WonderShift-View-v0.1.53/custom_components/wondershift_view/manifest.json	2026-12-25 08:47:03.056664967 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.52",
++  "version": "0.1.53",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/tests/extreme-markers.test.mjs WonderShift-View-v0.1.53/tests/extreme-markers.test.mjs
+--- WonderShift-View-v0.1.52/tests/extreme-markers.test.mjs	2026-12-25 08:38:40.867133237 +0100
++++ WonderShift-View-v0.1.53/tests/extreme-markers.test.mjs	2026-12-25 08:47:48.189322340 +0100
+@@ -1,5 +1,5 @@
+ import assert from "node:assert/strict";
+-import {abbreviation,extremeStyle,extremeSvg,customMarkerKind,eventKey} from "../custom_components/wondershift_view/frontend/extreme-markers.js";
++import {abbreviation,extremeStyle,extremeSvg,customMarkerKind,eventKey,markerValue,badgeHeight} from "../custom_components/wondershift_view/frontend/extreme-markers.js";
+ import makePlugin from "../custom_components/wondershift_view/frontend/route-point-tooltip.js";
+ import {highlights} from "../custom_components/wondershift_view/frontend/replay-scenes.js";
+ assert.equal(abbreviation("max_param:fit:heart_rate"),"HR");
+@@ -11,7 +11,7 @@
+ const high=extremeStyle("max_elevation"),low=extremeStyle("min_elevation"),abs=extremeStyle("abs");
+ assert.equal(high.edge,"max");assert.equal(low.edge,"min");assert.equal(abs.edge,"event");
+ assert.notEqual(high.color,low.color);assert.ok(customMarkerKind("abs"));assert.ok(eventKey("moto:ABS_INTERVENTION"));
+-assert.match(extremeSvg(high),/M14 12/);assert.match(extremeSvg(low),/M14 24/);
++assert.match(extremeSvg(high),/M15 9/);assert.match(extremeSvg(low),/M15 27/);
+ assert.ok(!extremeSvg(abs).includes("<path"));assert.match(extremeSvg(abs),/>ABS<\/text>/);
+ assert.ok(!extremeSvg(extremeStyle("max_param:dbc:<script>")).includes("<script>"));
+ const marks=highlights({height:[[0,100],[10,200],[20,90]]},[[[0,14,50],[20,14.2,50.2]]],["height","@min:height"]);
+@@ -32,11 +32,31 @@
+ globalThis.CustomEvent=class{};
+ const map={getContainer:()=>({addEventListener(){},removeEventListener(){},dispatchEvent(){}}),eachLayer(){},on(){},off(){}};
+ const Plugin=makePlugin(L,class{constructor(map){this.map=map;}});
+-const plugin=new Plugin(map,"test",{extremeMarkers:[{lat:50,lon:14,style:high,label:"max ALT"},{lat:50,lon:14,style:abs,label:"ABS"}]});
++const plugin=new Plugin(map,"test",{extremeMarkers:[{lat:50,lon:14,style:high,value:{number:"305",unit:"m"},label:"max ALT"},{lat:50,lon:14,style:abs,label:"ABS"}]});
+ plugin.renderMap();
+ assert.equal(layers.length,2);
+ assert.notEqual(layers[0].options.icon.iconAnchor[0],layers[1].options.icon.iconAnchor[0]);
+-assert.equal(layers[0].tip.textContent,"max ALT");
++assert.equal(layers[0].tip.textContent,"max ALT");assert.equal(layers[0].options.icon.iconSize[1],62);assert.match(layers[0].options.icon.html,/305/);assert.equal(layers[1].options.icon.iconSize[1],36);
+ assert.equal(layers[1].tip.textContent,"ABS");
+ plugin.destroy();assert.ok(layers.every(m=>m.removed));
+ console.log("PASS extrema styles, safe abbreviations, distinct colors, ABS event, min selection, Leaflet markers and cleanup.");
++
++const value=markerValue({kind:"max_elevation",Hodnota:"305.6 m"});
++assert.deepEqual(value,{number:"305.6",unit:"m"});
++assert.equal(markerValue({kind:"abs",Hodnota:"1"}),null);
++assert.equal(badgeHeight(value),62);
++assert.match(extremeSvg(high,value),/305.6/);
++assert.match(extremeSvg(high,value),/y="18" dominant-baseline="central"/);
++assert.match(extremeSvg(low,value),/y="18" dominant-baseline="central"/);
++assert.ok(!extremeSvg(abs,value).includes("<rect"));
++
++const {exportMapImage}=await import("../custom_components/wondershift_view/frontend/ride-export.js");
++const texts=[];const noop=()=>{};
++globalThis.document={createElement:()=>({getContext:()=>({scale:noop,fillRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,stroke:noop,save:noop,restore:noop,translate:noop,arc:noop,fill:noop,closePath:noop,roundRect:noop,fillText:v=>texts.push(v),measureText:v=>({width:v.length*7})})})};
++const fixture={geometry:{coordinates:[14,50]},properties:{kind:"max_elevation",Název:"Max. výška",Hodnota:"305.6 m"}};
++const canvas=await exportMapImage(null,[],[fixture],[],{width:360,height:300,point:()=>({x:180,y:150})});
++assert.ok(texts.includes("305.6")&&texts.includes("m"));
++assert.equal(canvas.wondershiftNeedsLegend,false);
++const cramped=await exportMapImage(null,[],Array(100).fill(fixture),[],{width:120,height:120,point:()=>({x:60,y:40})});
++assert.equal(cramped.wondershiftNeedsLegend,true);
++console.log("PASS printed marker values and collision fallback.");
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_52_to_0_1_53.patch' WonderShift-View-v0.1.52/tests/replay-ui.test.mjs WonderShift-View-v0.1.53/tests/replay-ui.test.mjs
+--- WonderShift-View-v0.1.52/tests/replay-ui.test.mjs	2026-12-25 08:38:40.904557794 +0100
++++ WonderShift-View-v0.1.53/tests/replay-ui.test.mjs	2026-12-25 08:47:54.962905602 +0100
+@@ -10,7 +10,7 @@
+   setAttribute(k,v){this[k]=v;}
+   querySelectorAll(selector){return walk(this).filter(x=>selector.startsWith(".")?x.className===selector.slice(1):false);}
+   querySelector(selector){return walk(this).find(x=>selector==="button.ws-add"&&x.tag==="button"&&x.className==="ws-add");}
+-  getContext(){return {clearRect(){},fillRect(){},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
++  getContext(){return {save(){},restore(){},translate(){},scale(){},roundRect(){},closePath(){},clearRect(){},fillRect(){},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
+   captureStream(){return {getVideoTracks:()=>[{requestFrame(){}}],getTracks:()=>[{stop(){}}]};}
+   click(){}
+ }
+@@ -57,10 +57,10 @@
+ slider.value=50;slider.oninput();
+ assert.ok(labels.includes("ABS"));
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,6);
+-assert.ok(labels.some(x=>x.includes("▲ SPD")&&x.includes("90")));
++assert.ok(labels.includes("SPD")&&labels.includes("90.0"));
+ slider.value=100;slider.oninput();
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
+-assert.ok(labels.some(x=>x.includes("▲ ALT")&&x.includes("200")));
++assert.ok(labels.includes("ALT")&&labels.includes("200"));
+ slider.value=20;slider.oninput();
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,3);
+ const video=elements().find(x=>x.tag==="button"&&x.textContent==="Export video");
+@@ -78,9 +78,10 @@
+ // route reveal, correct camera altitude and clean disappearance over missing GPS.
+ class GoogleMapDouble extends Element{constructor(options){super("google-map");Object.assign(this,options);}}
+ class MarkerDouble extends Element{constructor(options){super("google-marker");Object.assign(this,options);}}
++class CustomMarkerDouble extends Element{constructor(options){super("google-custom-marker");Object.assign(this,options);}}
+ class LineDouble extends Element{constructor(options){super("google-line");Object.assign(this,options);}}
+ class PinDouble extends Element{constructor(options){super("google-pin");Object.assign(this,options);}}
+-window.google={maps:{importLibrary:async name=>name==="marker"?{PinElement:PinDouble}:{Map3DElement:GoogleMapDouble,Marker3DElement:MarkerDouble,Polyline3DElement:LineDouble}}};
++window.google={maps:{importLibrary:async name=>name==="marker"?{PinElement:PinDouble}:{Map3DElement:GoogleMapDouble,MarkerElement:CustomMarkerDouble,Marker3DElement:MarkerDouble,Polyline3DElement:LineDouble}}};
+ const gOptions={...options,settings:{maps:[{name:"Google 3D",type:"google",api_key:"test-key"}]},samples:[samples[0],samples[1],samples[2],samples[8],samples[9],samples[10]].map((p,i)=>[...p,null,null,null,[null,i<3?1:2]])};
+ const gClose=await openReplay(parent,gOptions);await new Promise(r=>setImmediate(r));
+ const source=elements().find(x=>x.tag==="select"&&x.children.some(y=>y.textContent==="Google 3D"));
+@@ -91,7 +92,7 @@
+ elements().find(x=>x.tag==="button"&&x.textContent==="Smooth flyover").onclick();
+ const seek=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
+ const marker=()=>g.children.find(x=>x instanceof MarkerDouble&&x.zIndex===1000);
+-const first=marker();assert.ok(first);
++const first=marker();assert.ok(first);seek.value=100;seek.oninput();assert.ok(g.children.some(n=>n instanceof CustomMarkerDouble&&n.children[0]?.innerHTML.includes("200")));seek.value=0;seek.oninput();
+ assert.equal(byLabel("Follow").checked,true);
+ assert.equal(byLabel("Reveal route progressively").checked,true);
+ byLabel("Show highlights").checked=false;byLabel("Show highlights").onchange();

@@ -16,6 +16,7 @@ from statistics import median
 from xml.etree import ElementTree
 
 from .ride_identity import RideIdentity
+from .activity_types import summary_of, categories
 from .ride_parameters import parameters, gpx_telemetry
 
 SUFFIX = "_full_ride"
@@ -99,6 +100,7 @@ def feature(kind, coordinates, **properties):
 def read_ride(path, zone, detail=False, geometry_only=False, data=None):
     """Používá časované vzorky i bez GPS a nepřeklenuje oddělené GPX segmenty."""
     identity = RideIdentity()
+    activity = {}
     segments, samples, elevation = [], [], []
     elevation_km = 0.0
     extrema = {}
@@ -132,6 +134,10 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
             raise ValueError("Neplatná kolekce GeoJSON")
         if not geometry_only:
             identity.geojson(data)
+            # FIT reader poskytuje originální názvy sportu; GeoJSON může stejné
+            # metadata nést při nedestruktivní úpravě.
+            info=data.get("properties") or {}
+            activity=summary_of(info.get("activity_sports") or [],info.get("activity_sub_sports") or [])
         profile, previous = [], None
         for item in data["features"]:
             geom = item.get("geometry") or {}
@@ -164,6 +170,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
             raise ValueError("Neplatný soubor GPX")
         if not geometry_only:
             identity.gpx(root)
+            activity=summary_of([trk.findtext("{*}type") for trk in root.findall("{*}trk")])
         extra = {timestamp(k): v for k,v in gpx_telemetry(root).items() if timestamp(k)} if not geometry_only else {}
         fixes={}
         segment_number = 1
@@ -203,7 +210,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                             if name not in units: continue
                             try:v=number(float(ext.text))
                             except (ValueError,TypeError):continue
-                            if v is not None:props.setdefault("dbc",{})[name]={"value":v,"unit":units[name],"mapped":True}
+                            if v is not None:props.setdefault("gpx",{})[name]={"value":v,"unit":units[name],"mapped":True}
                         samples.append((time, coord, props))
                         if detail:
                             samples[-1][2]["_editor_point"] = [None, segment_number, len(line) + 1]
@@ -292,6 +299,13 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None):
                "odo_start_km": odo[0][1] if odo else None, "odo_end_km": odo[-1][1] if odo else None,
                "max_speed_can_kmh": max(speeds, default=None), "max_speed_gps_kmh": max(gps_speeds, default=None),
                "max_speed_auto_kmh": max(combined_speeds, default=None)}
+    # Motocykl pouze při skutečném motorovém signálu (nikoli podle rychlosti,
+    # jména souboru, současné MAC či přiřazeného profilu).
+    if not activity.get("activity_types") and any(
+        any(number(v) is not None for v in (props.get("moto") or {}).values())
+        for _,_,props in samples if isinstance(props.get("moto"),dict)):
+        activity=summary_of(["motorcycling"])
+    summary.update(activity)
     summary.update(identity.summary())
     if ride_stem(path).endswith(RECOVERED_SUFFIX):summary["recovered"]=True
     if not detail:
@@ -387,7 +401,7 @@ class Archive:
         errors = 0
         with self.connect() as db, db:
             old = {row[0]: row[1:] for row in db.execute("SELECT id,path,size,mtime FROM rides")}
-            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 5
+            recalculate = db.execute("PRAGMA user_version").fetchone()[0] < 6
             for key, path in files.items():
                 stat = path.stat()
                 fingerprint = (path.relative_to(self.root).as_posix(), stat.st_size, stat.st_mtime_ns)
@@ -401,7 +415,7 @@ class Archive:
                 db.execute("INSERT OR REPLACE INTO rides VALUES (?,?,?,?,?)",
                            (key, *fingerprint, json.dumps(summary, allow_nan=False)))
             if files and not errors and recalculate:
-                db.execute("PRAGMA user_version = 5")
+                db.execute("PRAGMA user_version = 6")
             # Odstranění položek řeší jen úspěšně načtený neprázdný archiv.
             if files:
                 db.executemany("DELETE FROM rides WHERE id = ?", [(key,) for key in old.keys()-files.keys()])
@@ -416,7 +430,11 @@ class Archive:
 
     def list(self):
         with self.connect() as db:
-            rides = [{"id": key, "categories": [self.category(key)], **json.loads(summary)} for key, summary in db.execute("SELECT id,summary FROM rides")]
+            rides = []
+            for key, raw in db.execute("SELECT id,summary FROM rides"):
+                summary=json.loads(raw)
+                rides.append({"id":key, **summary,"categories":categories(self.category(key),summary)})
+        original={r["id"]:r for r in rides}
         edits = self.read_edits()
         hidden = set()
         for edit in edits.values():
@@ -426,9 +444,11 @@ class Archive:
                 continue
             hidden.update(sources)
             rides.extend({"id": output["id"], "name": output["name"], "edit_id": edit["id"],
-                          "categories": sorted({self.category(part["ride"]) for part in output["parts"]}),
+                          "categories": sorted({cat for part in output["parts"] for cat in original[part["ride"]]["categories"]}),
                           "is_remainder": output.get("is_remainder", output["name"].endswith(" – zbývající úseky")),
-                          **output["summary"]} for output in outputs)
+                          **output["summary"],
+                          **{k: sorted({v for part in output["parts"] for v in original[part["ride"]].get(k,[])})
+                             for k in ("activity_types","activity_sports","activity_sub_sports")}} for output in outputs)
         rides = [ride for ride in rides if ride["id"] not in hidden]
         for ride in rides:
             ride.pop("bridge_macs", None)
@@ -504,10 +524,13 @@ class Archive:
     def compose(self, parts):
         features = []
         sources = {}
+        sports=set();sub_sports=set()
         for part in parts:
             key, segment, start, end = (part[k] for k in ("ride", "segment", "start", "end"))
             if key not in sources:
                 source = read_ride(self.ride_path(key), self.zone, detail=True)
+                sports.update(source["summary"].get("activity_sports",[]))
+                sub_sports.update(source["summary"].get("activity_sub_sports",[]))
                 points = {}
                 for lon, lat, time, can, gps, height, *_ in source["route_points"]:
                     points.setdefault((lon, lat), (time, can, gps, height))
@@ -524,7 +547,7 @@ class Archive:
                                         _editor_point=[key, segment + 1, index + 1], moto={"SPEED_KMH": can},
                                         gps={"gps_speed_mps": gps / 3.6 if gps is not None else None}))
         return read_ride(Path("uprava.geojson"), self.zone, detail=True,
-                         data={"type": "FeatureCollection", "features": features})
+                         data={"type": "FeatureCollection", "properties":summary_of(sports,sub_sports), "features": features})
 
     def save_edit(self, name, parts, split=False):
         if not parts or not name.strip():

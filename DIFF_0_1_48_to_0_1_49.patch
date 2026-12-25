@@ -1,0 +1,552 @@
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/README.md WonderShift-View-v0.1.49/README.md
+--- WonderShift-View-v0.1.48/README.md	2026-12-24 15:17:06.236596118 +0100
++++ WonderShift-View-v0.1.49/README.md	2026-12-24 16:00:18.605776398 +0100
+@@ -1,9 +1,35 @@
+-# WonderShift View 0.1.48
++# WonderShift View 0.1.49
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.49 — volitelné filmové 3D Replay
++
++- Na horní liště je volba **Sledování jízdy / Filmový průlet**. Film začíná
++  pohledem na trasu, přiblíží se k pohybu jezdce a používá šikmý pohled
++  s předstihem směru. Původní sledování zůstává výchozí. Ruční posun kamery
++  v MapLibre vypne sledování, znovu je lze zapnout.
++- V sekci **Průlet a značky** nezávisle zapni postupné vykreslování trasy,
++  celkový pohled na konci nebo značky. Značky vyber z dostupných časovaných
++  parametrů: maximum rychlosti CAN/GPS, výšky, tepu, otáček a dalších;
++  u náklonu největší absolutní hodnota se zachovaným znaménkem. Start a cíl
++  jsou volitelné. Značky se ukazují v okolí času průjezdu a v celkovém pohledu.
++  Pokud čas skutečného maxima nemá platnou polohu, značka nevznikne; poloha
++  mezi vzorky se interpoluje pouze v rámci GPS segmentu (mezera nejvýše 120 s).
++  Při překryvu se popisky skládají nebo se některé potlačí. Výběr i režim jsou
++  zapamatovány lokálně v prohlížeči; chybějící parametry se nedopočítávají.
++- MapLibre kreslí popisky a svislé spojnice na stejném plátně jako Mini,
++  takže jsou zahrnuty v exportu WebM. Při celkovém pohledu na konci celé
++  jízdy export podrží poslední scénu přibližně dvě sekundy. Google používá
++  nativní 3D značky a export zůstává zakázán. Jiná licenční omezení zůstávají.
++- Mění se pouze View (frontend a registrace nového JS modulu), ne archiv,
++  MQTT, Control, Bridge ani Lab. MapLibre verze zůstává stejná.
++- Ověření: testy čistých výpočtů a test UI s náhradami mapového enginu,
++  DOM a rekordéru. Živý WebGL, Google 3D a skutečný export v prohlížeči je nutné
++  prověřit na HA; zde není dostupný běžící Chromium. FIT testy nebyly
++  spuštěny úspěšně kvůli chybějící závislosti fitdecode v testovacím prostředí.
++
+ ## 0.1.48 — přehlednější mapové zdroje
+ 
+ - Formulář má popisky nad poli, responzivní rozložení a oddělené akce.
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/custom_components/wondershift_view/__init__.py WonderShift-View-v0.1.49/custom_components/wondershift_view/__init__.py
+--- WonderShift-View-v0.1.48/custom_components/wondershift_view/__init__.py	2026-12-24 10:49:09.208224686 +0100
++++ WonderShift-View-v0.1.49/custom_components/wondershift_view/__init__.py	2026-12-24 16:00:18.451288304 +0100
+@@ -29,7 +29,7 @@
+     frontend = Path(__file__).parent / "frontend"
+     await hass.http.async_register_static_paths([
+         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
+-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "maplibre-gl.js", "maplibre-gl.css")
++        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "replay-scenes.js", "maplibre-gl.js", "maplibre-gl.css")
+     ] + [
+         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
+     ])
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/replay-scenes.js	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-24 15:57:17.333842556 +0100
+@@ -0,0 +1,88 @@
++/** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
++const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
++const wrap=v=>((v+180)%360+360)%360-180;
++const smooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v);};
++const mix=(a,b,f)=>a+(b-a)*f;
++const angleMix=(a,b,f)=>wrap(a+wrap(b-a)*f);
++
++// Časovaná trasa: nepřemosťujeme segmenty ani mezery delší než 120 sekund.
++export function timedRoute(samples,start){
++  const valid=samples.filter(p=>p[2]&&Number.isFinite(Date.parse(p[2]))&&Number.isFinite(p[0])&&Number.isFinite(p[1]))
++    .map(p=>[(Date.parse(p[2])-start)/1000,p[0],p[1],p[6]?.slice(0,2).join(":")??null])
++    .sort((a,b)=>a[0]-b[0]);
++  const segments=[];
++  for(const p of valid){
++    const line=segments.at(-1),prev=line?.at(-1);
++    if(!prev||p[0]-prev[0]>120||(p[3]!=null&&prev[3]!=null&&p[3]!==prev[3]))segments.push([p]);
++    else line.push(p);
++  }
++  return segments;
++}
++export function partialRoute(segments,at){
++  const result=[];
++  for(const segment of segments){
++    if(segment[0][0]>at)break;
++    let lo=0,hi=segment.length;
++    while(lo<hi){const m=(lo+hi)>>1;if(segment[m][0]<=at)lo=m+1;else hi=m;}
++    const coords=segment.slice(0,lo).map(p=>p.slice(1,3));
++    const a=segment[lo-1],b=segment[lo];
++    if(a&&b&&b[0]>a[0]&&at>a[0]){
++      const f=(at-a[0])/(b[0]-a[0]);
++      coords.push([angleMix(a[1],b[1],f),mix(a[2],b[2],f)]);
++    }
++    if(coords.length>1)result.push(coords);
++  }
++  return result;
++}
++// Poloha musí existovat v čase extrému; lacuna GPS nemá vymyšlenou značku.
++export function highlights(series,segments,keys){
++  const result=[];
++  const pointAt=t=>{
++    let lo=0,hi=segments.length;
++    while(lo<hi){const m=(lo+hi)>>1;if(segments[m][0][0]<=t)lo=m+1;else hi=m;}
++    const s=segments[lo-1];if(!s||t>s.at(-1)[0])return null;
++    let a=0,b=s.length;
++    while(a<b){const m=(a+b)>>1;if(s[m][0]<=t)a=m+1;else b=m;}
++    const p=s[a-1],q=s[a];
++    if(!q||p[0]===t)return p.slice(1,3);
++    const f=(t-p[0])/(q[0]-p[0]);return [angleMix(p[1],q[1],f),mix(p[2],q[2],f)];
++  };
++  if(!segments.length)return result;
++  for(const key of keys){
++    if(key==="@start"||key==="@finish"){
++      const p=key==="@start"?segments[0][0]:segments.at(-1).at(-1);
++      result.push({key,time:p[0],coord:p.slice(1,3)});continue;
++    }
++    let peak;
++    const abs=/lean/i.test(key);
++    for(const entry of series[key]||[]){
++      const [time,value]=entry;
++      if(!Number.isFinite(time)||!Number.isFinite(value))continue;
++      if(!peak||(abs?Math.abs(value)>Math.abs(peak[1]):value>peak[1]))peak=entry;
++    }
++    if(peak){const coord=pointAt(peak[0]);if(coord)result.push({key,time:peak[0],value:peak[1],coord});}
++  }
++  return result;
++}
++export function visibleHighlights(items,at,rate,overview){
++  return overview?items:items.filter(m=>Math.abs(m.time-at)<=Math.max(3,rate*2.5));
++}
++// Ohraničení s rozbalenou délkou, aby trasa přes datovou hranici nezabrala celou planetu.
++export function routeBounds(segments){
++  const first=segments[0]?.[0];if(!first)return null;
++  let west=first[1],east=west,south=first[2],north=south,prev=west;
++  for(const line of segments)for(const [,lon,lat] of line){
++    const x=prev+wrap(lon-prev);prev=x;
++    west=Math.min(west,x);east=Math.max(east,x);south=Math.min(south,lat);north=Math.max(north,lat);
++  }
++  return [[west,south],[east,north]];
++}
++export function filmCamera({at,duration,rate,position,heading,zoom,tilt,overview,finishOverview,cinematic=true}){
++  const span=Math.min(duration*.25,Math.max(1,rate*5));
++  const intro=cinematic&&span>0?1-smooth(at/span):0;
++  const outro=finishOverview&&span>0?smooth((at-duration+span)/span):0;
++  const f=Math.max(intro,outro);
++  const bearing=heading+(cinematic?25:0);
++  return {center:[angleMix(position[0],overview.center[0],f),mix(position[1],overview.center[1],f)],
++    bearing:angleMix(bearing,0,f),pitch:mix(tilt,35,f),zoom:mix(zoom,overview.zoom,f),overview:f>.80};
++}
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/replay3d.js	2026-12-24 15:17:06.232929011 +0100
++++ WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/replay3d.js	2026-12-24 15:58:23.659847787 +0100
+@@ -1,5 +1,6 @@
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {mapSources} from "./view-settings.js?v=0.1.48";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera} from "./replay-scenes.js?v=0.1.49";
++import {mapSources} from "./view-settings.js?v=0.1.49";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+@@ -24,12 +25,12 @@
+   let lo=0,hi=points.length;
+   while(lo<hi){const m=(lo+hi)>>1;if(points[m][0]<=t)lo=m+1;else hi=m;}
+   const a=points[Math.max(0,lo-1)], b=points[Math.min(points.length-1,lo)];
+-  if(t<a[0]||t>b[0])return Math.min(Math.abs(t-a[0]),Math.abs(t-b[0]))<=2?(Math.abs(t-a[0])<Math.abs(t-b[0])?a:b).slice(1):null;
+-  if(b[0]-a[0]>120)return (t===a[0]?a:t===b[0]?b:null)?.slice(1)||null;
++  if(t<a[0]||t>b[0])return Math.min(Math.abs(t-a[0]),Math.abs(t-b[0]))<=2?(Math.abs(t-a[0])<Math.abs(t-b[0])?a:b).slice(1,3):null;
++  if(b[0]-a[0]>120||(a[3]!=null&&b[3]!=null&&a[3]!==b[3]))return (t===a[0]?a:t===b[0]?b:null)?.slice(1,3)||null;
+   const f=b[0]>a[0]?(t-a[0])/(b[0]-a[0]):0;
+   let delta=b[1]-a[1];if(delta>180)delta-=360;if(delta<-180)delta+=360;
+   const lon=((a[1]+delta*f+540)%360)-180,lat=a[2]+(b[2]-a[2])*f;
+-  const heading=(Math.atan2(delta*Math.cos(lat*Math.PI/180),b[2]-a[2])*180/Math.PI+360)%360;
++  const heading=(delta===0&&b[2]===a[2])?NaN:(Math.atan2(delta*Math.cos(lat*Math.PI/180),b[2]-a[2])*180/Math.PI+360)%360;
+   return [lon,lat,heading];
+ }
+ function sample(series,t){
+@@ -59,6 +60,9 @@
+   const selector=el(bar,"select");sources.forEach((s,i)=>el(selector,"option",s.name).value=String(i));
+   selector.value=String(Math.max(0,sources.findIndex(s=>s.name===pref.source)));
+   const field=(p,label,type,initial)=>{const wrap=el(p,"label",label+" ");const n=el(wrap,"input");n.type=type;if(type==="checkbox")n.checked=initial;else n.value=initial;return n;};
++  const camera=el(bar,"select");
++  for(const [v,l] of [["follow",t("Sledování jízdy","Ride follow")],["film",t("Filmový průlet","Cinematic flyover")]])el(camera,"option",l).value=v;
++  camera.value=pref.camera==="film"?"film":"follow";camera.setAttribute("aria-label",t("Režim kamery","Camera mode"));
+   const follow=field(bar,t("Sledovat","Follow"),"checkbox",pref.follow!==false);
+   const tilt=field(bar,t("Náklon kamery","Camera tilt"),"range",pref.tilt??60);tilt.min=0;tilt.max=80;
+   const zoom=field(bar,t("Přiblížení","Zoom"),"range",pref.zoom??13);zoom.min=6;zoom.max=18;zoom.step=.1;
+@@ -70,20 +74,37 @@
+   const controls=el(root,"div");controls.style.cssText="display:flex;align-items:center;gap:6px;flex-wrap:wrap";
+   const play=el(controls,"button",t("Přehrát","Play"));
+   const start=Date.parse(summary.start_at),duration=Number(summary.duration_s)||0;
+-  const points=samples.filter(p=>Number.isFinite(Date.parse(p[2]))).map(p=>[(Date.parse(p[2])-start)/1000,p[0],p[1]]).sort((a,b)=>a[0]-b[0]);
++  const segments=timedRoute(samples,start),points=segments.flat();
++  const bounds=routeBounds(segments);
+   const slider=el(controls,"input");slider.type="range";slider.min=0;slider.max=duration;slider.step=.1;slider.value=0;slider.style.flex="1";
+   const clock=el(controls,"span");const rate=el(controls,"select");
+   for(const n of [.25,.5,1,2,5,10,30,60])el(rate,"option",n+"×").value=String(n);rate.value=String(pref.rate||10);
+   const status=el(root,"div");status.setAttribute("role","status");
+   const miniPanel=el(root,"details");el(miniPanel,"summary",t("Mini – vzhled a parametry","Mini – layout and parameters"));
+   const keys=Object.keys(series).filter(k=>k!=="elevation"&&series[k]?.length&&typeof series[k][0]?.[1]==="number");
+-  const names=k=>meta[k]?.label||({speed_auto:t("Rychlost","Speed"),can:"CAN",gps:"GPS",height:t("Výška","Height"),rpm:"RPM"}[k]||k);
+-  const unit=k=>meta[k]?.unit||({speed_auto:"km/h",can:"km/h",gps:"km/h",height:"m",rpm:"rpm"}[k]||"");
++  const names=k=>meta[k]?.label||({speed_auto:t("Rychlost","Speed"),can:"CAN",gps:"GPS",height:t("Výška","Height"),elevation:t("Výška","Elevation"),rpm:"RPM"}[k]||k);
++  const unit=k=>meta[k]?.unit||({speed_auto:"km/h",can:"km/h",gps:"km/h",height:"m",elevation:"m",rpm:"rpm"}[k]||"");
+   let mini=Array.isArray(pref.mini)?pref.mini.slice(0,8):["speed_auto","rpm","height"].filter(k=>keys.includes(k)).map((k,i)=>({key:k,type:"number",x:2+i*25,y:4,size:23,opacity:80,max: k==="rpm"?10000:200}));
+   const showMini=field(controls,"Mini","checkbox",pref.showMini!==false);
+-  const save=()=>localStorage.setItem(preference,JSON.stringify({source:sources[Number(selector.value)]?.name,follow:follow.checked,tilt:+tilt.value,zoom:+zoom.value,quality:quality.value,rate:+rate.value,mini,showMini:showMini.checked}));
++  const scenePanel=el(root,"details");el(scenePanel,"summary",t("Průlet a značky","Flyover and highlights"));
++  const sceneRow=el(scenePanel,"div");sceneRow.style.cssText="display:flex;flex-wrap:wrap;gap:12px;padding:8px 0";
++  const reveal=field(sceneRow,t("Postupně vykreslit trasu","Reveal route progressively"),"checkbox",pref.reveal===true);
++  const finishOverview=field(sceneRow,t("Celá trasa na konci","Overview at finish"),"checkbox",pref.finishOverview===true);
++  const showHighlights=field(sceneRow,t("Zobrazit značky","Show highlights"),"checkbox",pref.showHighlights===true);
++  const markerGrid=el(scenePanel,"div");markerGrid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:5px";
++  const note=el(scenePanel,"small",t("Značky se objeví při průjezdu bodem a v celkovém pohledu. Zobrazují jen skutečně zaznamenané hodnoty s platnou polohou.","Highlights appear near their passage time and in the overview. Only recorded values with a valid position are shown."));
++  let chosen=new Set(Array.isArray(pref.highlightKeys)?pref.highlightKeys:["@start","@finish","speed_auto","height"]);
++  const markName=k=>k==="@start"?t("Start","Start"):k==="@finish"?t("Cíl","Finish"):(/lean/i.test(k)?t("Největší náklon","Greatest lean"):t("Max.","Max.")+" "+names(k));
++  let marks=[];
++  const updateMarks=()=>{marks=highlights(series,segments,Array.from(chosen).filter(k=>k.startsWith("@")||keys.includes(k)));};
++  for(const k of ["@start","@finish",...keys]){
++    const n=field(markerGrid,markName(k),"checkbox",chosen.has(k));
++    n.onchange=()=>{n.checked?chosen.add(k):chosen.delete(k);updateMarks();save();draw();};
++  }
++  updateMarks();
++  const save=()=>localStorage.setItem(preference,JSON.stringify({camera:camera.value,reveal:reveal.checked,finishOverview:finishOverview.checked,showHighlights:showHighlights.checked,highlightKeys:[...chosen],source:sources[Number(selector.value)]?.name,follow:follow.checked,tilt:+tilt.value,zoom:+zoom.value,quality:quality.value,rate:+rate.value,mini,showMini:showMini.checked}));
+   const numberFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
+-  let map=null,googleMap=null,loaded=false,disposed=false,at=0,playing=false,frame=0,last=0,previousHeading=0,recording=null,generation=0;
++  let map=null,googleMap=null,googleApi=null,googleLines=[],googleMarkers=[],markerSignature="",routeStamp=null,sceneOverview=false,loaded=false,disposed=false,at=0,playing=false,frame=0,last=0,previousHeading=0,recording=null,generation=0;
+   const updateMini=()=>{
+     miniPanel.querySelectorAll(".ws-minirow").forEach(n=>n.remove());
+     mini.forEach((m,index)=>{
+@@ -102,8 +123,71 @@
+     add.disabled=mini.length>=8||!keys.length;add.onclick=()=>{mini.push({key:keys[0],type:"number",x:5,y:65,size:23,opacity:80,max:200});save();updateMini();draw();};
+     miniPanel.append(add);
+   };
+-  function drawOverlay(ctx,w,h,credits=false){
++  const fullLines=tracks.filter(x=>x.points.length>1).map(x=>x.points);
++  const geoLines=lines=>({type:"FeatureCollection",features:lines.map(coords=>({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:coords}}))});
++  const labelMark=m=>markName(m.key)+(m.value==null?"":" · "+numberFormat.format(m.value)+" "+unit(m.key));
++  function overviewCamera(){
++    if(!bounds)return {center:points[0]?.slice(1,3)||[0,0],zoom:+zoom.value};
++    const [[west,south],[east,north]]=bounds;
++    // Střed a měřítko podle rozsahu Web Mercator; rezerva pro perspektivu a popisky.
++    const merc=lat=>Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,lat))*Math.PI/360));
++    const dx=Math.max(.00002,(east-west)/360),dy=Math.max(.00002,(merc(north)-merc(south))/(2*Math.PI));
++    return {center:[(west+east)/2,(south+north)/2],zoom:Math.min(17,Math.max(1,Math.log2(Math.min((stage.clientWidth||640)*.60/dx,(stage.clientHeight||360)*.55/dy)/512)))};
++  }
++  function updateRoute(){
++    const stamp=reveal.checked?(at>=duration?"end":Math.floor(at/Math.max(.15,+rate.value*.18))):"full";
++    if(!loaded||stamp===routeStamp)return;routeStamp=stamp;
++    const lines=reveal.checked?partialRoute(segments,at):fullLines;
++    if(map&&loaded)map.getSource("route")?.setData(geoLines(lines));
++    if(googleMap&&googleApi){
++      while(googleLines.length>lines.length)googleLines.pop().remove();
++      lines.forEach((coords,i)=>{
++        const positions=coords.map(([lng,lat])=>({lat,lng}));
++        if(googleLines[i])googleLines[i].coordinates=positions;
++        else{const line=new googleApi.Polyline3DElement({coordinates:positions,strokeColor:"#00c9ff",strokeWidth:5,altitudeMode:"CLAMP_TO_GROUND"});googleMap.append(line);googleLines.push(line);}
++      });
++    }
++  }
++  function activeMarks(){return showHighlights.checked?visibleHighlights(marks,at,+rate.value,sceneOverview):[];}
++  function updateGoogleMarks(){
++    if(!googleMap||!googleApi)return;
++    const active=activeMarks(),signature=JSON.stringify(active);
++    if(signature===markerSignature)return;markerSignature=signature;
++    googleMarkers.forEach(n=>n.remove());googleMarkers=[];
++    if(!googleApi.Marker3DElement)return;
++    for(const m of active){
++      const [lng,lat]=m.coord;
++      const n=new googleApi.Marker3DElement({position:{lat,lng,altitude:Math.max(20,40000000/2**(+zoom.value)*.025)},altitudeMode:"RELATIVE_TO_GROUND",extruded:true,label:labelMark(m),drawsWhenOccluded:true,sizePreserved:true});
++      googleMap.append(n);googleMarkers.push(n);
++    }
++  }
++  // Značky MapLibre kreslíme do sdíleného plátna; stejný výpočet používá export.
++  function drawMarks(ctx,w,h,crop){
++    if(!map||!loaded)return;
++    const sw=stage.clientWidth||1,sh=stage.clientHeight||1;
++    const sx=crop?crop.scale:w/sw,sy=crop?crop.scale:h/sh;
++    const x0=crop?crop.x:0,y0=crop?crop.y:0;
++    const font=Math.max(11,w*.015),used=[];
++    ctx.font="bold "+font+"px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
++    for(const m of activeMarks()){
++      const p=map.project(m.coord),x=p.x*sx-x0,y=p.y*sy-y0;
++      if(x<0||x>w||y<0||y>h)continue;
++      const label=labelMark(m),bw=Math.min(w-8,ctx.measureText(label).width+18),bh=font*1.9;
++      const cx=Math.max(bw/2+4,Math.min(w-bw/2-4,x));
++      let top=Math.max(3,y-Math.max(38,h*.12)-bh);
++      while(used.some(r=>cx+bw/2>r.x&&cx-bw/2<r.x+r.w&&top<r.y+r.h&&top+bh>r.y)&&top>bh+5)top-=bh+5;
++      if(used.some(r=>cx+bw/2>r.x&&cx-bw/2<r.x+r.w&&top<r.y+r.h&&top+bh>r.y))continue;
++      used.push({x:cx-bw/2,y:top,w:bw,h:bh});
++      ctx.strokeStyle="#f8d078";ctx.lineWidth=Math.max(1.5,w*.0017);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,top+bh);ctx.lineTo(cx,top+bh);ctx.stroke();
++      ctx.fillStyle="#f8d078";ctx.beginPath();ctx.arc(x,y,Math.max(3,w*.004),0,2*Math.PI);ctx.fill();
++      ctx.fillStyle="#14232eeb";ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);
++      ctx.fillStyle="#fff";ctx.fillText(label,cx,top+bh/2,bw-10);
++    }
++    ctx.textBaseline="alphabetic";
++  }
++  function drawOverlay(ctx,w,h,credits=false,crop=null){
+     ctx.clearRect(0,0,w,h);
++    if(showHighlights.checked)drawMarks(ctx,w,h,crop);
+     if(showMini.checked)for(const m of mini){
+       const size=w*m.size/100,x=Math.min(w-size,w*m.x/100),height=Math.max(42,size*.58),y=Math.min(h-height,h*m.y/100),v=sample(series[m.key],at);
+       ctx.fillStyle="rgba(15,27,34,"+m.opacity/100+")";ctx.fillRect(x,y,size,height);
+@@ -122,10 +206,24 @@
+   function draw(){
+     if(disposed)return;slider.value=String(at);clock.textContent=new Date(start+at*1000).toLocaleTimeString();
+     const p=timePosition(points,at);
++    sceneOverview=false;
+     if(p){const [lon,lat,bearing]=p;if(Number.isFinite(bearing))previousHeading=bearing;
+-      if(map&&loaded){const marker=map.getSource("position");marker?.setData({type:"Feature",geometry:{type:"Point",coordinates:[lon,lat]},properties:{}});if(follow.checked)map.jumpTo({center:[lon,lat],bearing:previousHeading,pitch:+tilt.value,zoom:+zoom.value});}
+-      if(googleMap&&follow.checked){googleMap.center={lat,lng:lon};googleMap.heading=previousHeading;googleMap.tilt=+tilt.value;googleMap.range=40000000/2**(+zoom.value);}
+-    }else if(map&&loaded)map.getSource("position")?.setData({type:"FeatureCollection",features:[]});
++      const cinematic=camera.value==="film",end=finishOverview.checked;
++      const ahead=cinematic?timePosition(points,Math.min(duration,at+Math.max(2,+rate.value*.6))):null;
++      const targetHeading=ahead&&Math.abs(ahead[0]-lon)+Math.abs(ahead[1]-lat)>.00001?Math.atan2((((ahead[0]-lon+540)%360)-180)*Math.cos(lat*Math.PI/180),ahead[1]-lat)*180/Math.PI:previousHeading;
++      const view=follow.checked&&(cinematic||end)?filmCamera({at,duration,rate:+rate.value,position:p,heading:targetHeading,zoom:+zoom.value,tilt:+tilt.value,overview:overviewCamera(),finishOverview:end,cinematic}):{center:[lon,lat],bearing:previousHeading,pitch:+tilt.value,zoom:+zoom.value,overview:false};
++      sceneOverview=view.overview;
++      if(map&&loaded){map.getSource("position")?.setData({type:"Feature",geometry:{type:"Point",coordinates:[lon,lat]},properties:{}});if(follow.checked)map.jumpTo({center:view.center,bearing:view.bearing,pitch:view.pitch,zoom:view.zoom});}
++      if(googleMap&&follow.checked){googleMap.center={lat:view.center[1],lng:view.center[0]};googleMap.heading=(view.bearing+360)%360;googleMap.tilt=view.pitch;googleMap.range=40000000/2**view.zoom;}
++    }else{
++      if(map&&loaded)map.getSource("position")?.setData({type:"FeatureCollection",features:[]});
++      if(follow.checked&&finishOverview.checked&&at>=duration&&bounds){
++        sceneOverview=true;const v=overviewCamera();
++        if(map&&loaded)map.jumpTo({center:v.center,zoom:v.zoom,bearing:0,pitch:35});
++        if(googleMap){googleMap.center={lat:v.center[1],lng:v.center[0]};googleMap.heading=0;googleMap.tilt=35;googleMap.range=40000000/2**v.zoom;}
++      }
++    }
++    updateRoute();updateGoogleMarks();
+     const w=stage.clientWidth||1,h=stage.clientHeight||1,dpr=quality.value==="high"?Math.min(devicePixelRatio||1,2):1;
+     if(overlay.width!==Math.round(w*dpr)||overlay.height!==Math.round(h*dpr)){overlay.width=Math.round(w*dpr);overlay.height=Math.round(h*dpr);}
+     drawOverlay(overlay.getContext("2d"),overlay.width,overlay.height);
+@@ -134,7 +232,7 @@
+     const c=r.canvas,ctx=c.getContext("2d"),src=map.getCanvas();
+     const scale=Math.max(c.width/src.width,c.height/src.height),sw=c.width/scale,sh=c.height/scale;
+     ctx.drawImage(src,(src.width-sw)/2,(src.height-sh)/2,sw,sh,0,0,c.width,c.height);
+-    drawOverlay(r.layer.getContext("2d"),c.width,c.height,true);ctx.drawImage(r.layer,0,0);
++    drawOverlay(r.layer.getContext("2d"),c.width,c.height,true,{scale:scale*src.width/(stage.clientWidth||1),x:(src.width-sw)*scale/2,y:(src.height-sh)*scale/2});ctx.drawImage(r.layer,0,0);
+     r.stream.getVideoTracks()[0]?.requestFrame?.();
+   }
+   function tick(now){
+@@ -142,29 +240,29 @@
+     const wasPlaying=playing;
+     if(playing){at=Math.min(recording?.end??duration,at+Math.min(1,(now-last)/1000)*Number(rate.value));if(at>=duration){playing=false;play.textContent=t("Přehrát","Play");}}
+     last=now;if(wasPlaying)draw();
+-    if(recording&&map&&loaded){try{paintRecording(recording);if(at>=recording.end)finishRecord();}catch(e){status.textContent=e.message;finishRecord();}}
++    if(recording&&map&&loaded&&now-(recording.lastPaint??-Infinity)>=1000/recording.fps-1){try{recording.lastPaint=now;map.redraw();paintRecording(recording);if(at>=recording.end){if(finishOverview.checked&&follow.checked&&recording.end>=duration){playing=false;recording.holdUntil??=now+1800;if(now>=recording.holdUntil)finishRecord();}else finishRecord();}}catch(e){status.textContent=e.message;finishRecord();}}
+     frame=requestAnimationFrame(tick);
+   }
+-  const load=async()=>{const token=++generation;loaded=false;map?.remove();map=null;googleMap=null;host.replaceChildren();video.disabled=true;const source=sources[+selector.value];credit.textContent="";status.textContent=t("Načítám mapu…","Loading map…");save();
++  const load=async()=>{const token=++generation;loaded=false;map?.remove();map=null;googleMap=null;googleApi=null;googleLines=[];googleMarkers=[];markerSignature="";routeStamp=null;host.replaceChildren();video.disabled=true;const source=sources[+selector.value];credit.textContent="";status.textContent=t("Načítám mapu…","Loading map…");save();
+     try{
+-      const p=timePosition(points,at)||points[0]?.slice(1);if(!p)throw Error(t("Chybí časovaná poloha","No timed position"));
++      const p=timePosition(points,at)||points[0]?.slice(1,3);if(!p)throw Error(t("Chybí časovaná poloha","No timed position"));
+       if(source.type==="google"){
+         const api=await google(source.api_key);if(disposed||token!==generation)return;
+-        googleMap=new api.Map3DElement({center:{lat:p[1],lng:p[0]},range:40000000/2**(+zoom.value),tilt:+tilt.value,mode:"HYBRID"});googleMap.style.cssText="width:100%;height:100%";host.append(googleMap);
+-        for(const track of tracks){const line=new api.Polyline3DElement({coordinates:track.points.map(([lng,lat])=>({lat,lng})),strokeColor:"#00c9ff",strokeWidth:5,altitudeMode:"CLAMP_TO_GROUND"});googleMap.append(line);}
++        googleApi=api;googleMap=new api.Map3DElement({center:{lat:p[1],lng:p[0]},range:40000000/2**(+zoom.value),tilt:+tilt.value,mode:"HYBRID"});googleMap.style.cssText="width:100%;height:100%";host.append(googleMap);
+         loaded=true;credit.textContent="";draw();status.textContent=t("Export u Google není povolen.","Google export is disabled.");return;
+       }
+       const lib=await libre();if(disposed||token!==generation)return;
+       map=new lib.Map({container:host,style:source.type==="vector"?"https://tiles.openfreemap.org/styles/liberty":rasterSource(source),center:p.slice(0,2),zoom:+zoom.value,pitch:+tilt.value,canvasContextAttributes:{preserveDrawingBuffer:true,antialias:quality.value==="high"},pixelRatio:quality.value==="low"?1:Math.min(devicePixelRatio||1,2),attributionControl:true});
+       map.addControl(new lib.NavigationControl(),"top-right");
+       map.on("error",event=>{if(token===generation)status.textContent=String(event.error?.message||"Map error");});
+-      map.on("dragstart",()=>{follow.checked=false;save();});
++      map.on("dragstart",()=>{follow.checked=false;sceneOverview=false;save();updateGoogleMarks();});
++      map.on("render",()=>{if(loaded&&showHighlights.checked&&!disposed)drawOverlay(overlay.getContext("2d"),overlay.width,overlay.height);});
+       map.on("load",()=>{if(token!==generation||disposed)return;
+         map.addSource("terrain",{type:"raster-dem",tiles:[terrainURL],encoding:"terrarium",tileSize:256,maxzoom:15,attribution:terrainCredit});map.setTerrain({source:"terrain",exaggeration:1});
+-        map.addSource("route",{type:"geojson",data:{type:"FeatureCollection",features:tracks.filter(x=>x.points.length>1).map(x=>({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:x.points}}))}});
++        map.addSource("route",{type:"geojson",data:geoLines(reveal.checked?[]:fullLines)});
+         map.addLayer({id:"ws-route",type:"line",source:"route",paint:{"line-color":"#04bff1","line-width":5}});
+         map.addSource("position",{type:"geojson",data:{type:"FeatureCollection",features:[]}});map.addLayer({id:"ws-position",type:"circle",source:"position",paint:{"circle-radius":7,"circle-color":"#ff8b23","circle-stroke-color":"#fff","circle-stroke-width":2}});
+-        loaded=true;credit.textContent=terrainCredit;status.textContent="";video.disabled=!source.use_to_export||!window.MediaRecorder;draw();
++        loaded=true;routeStamp=null;credit.textContent=terrainCredit;status.textContent="";video.disabled=!source.use_to_export||!window.MediaRecorder;draw();
+       });
+     }catch(e){status.textContent=String(e.message||e);loaded=false;}
+   };
+@@ -184,12 +282,14 @@
+       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+       recorder.onstop=()=>{for(const tr of stream.getTracks())tr.stop();c.remove();const blob=new Blob(chunks,{type:mime});if(!blob.size){status.textContent=t("Export nevytvořil video (zkus jiný prohlížeč).","No video was encoded (try another browser).");return;}const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="WonderShift-3D-Replay.webm";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);status.textContent=t("Video vytvořeno","Video created");};
+       recorder.onerror=e=>{status.textContent=String(e.error||"Video error");finishRecord();};
+-      recording={canvas:c,layer,recorder,stream,end:b};at=a;draw();paintRecording(recording);recorder.start(250);playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");selector.disabled=true;quality.disabled=true;slider.disabled=true;status.textContent=t("Nahrávám v čase přehrávání…","Recording at playback speed…");
++      recording={canvas:c,layer,recorder,stream,end:b,fps:+fps.value};at=a;routeStamp=null;draw();map.redraw();paintRecording(recording);recorder.start(250);playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");selector.disabled=true;quality.disabled=true;slider.disabled=true;status.textContent=t("Nahrávám v čase přehrávání…","Recording at playback speed…");
+     }catch(e){status.textContent=String(e.message||e);}
+   };
+   play.onclick=()=>{playing=!playing;if(playing&&at>=duration)at=0;last=performance.now();play.textContent=playing?t("Pauza","Pause"):t("Přehrát","Play");};
+-  slider.oninput=()=>{playing=false;at=+slider.value;play.textContent=t("Přehrát","Play");draw();};
+-  selector.onchange=load;quality.onchange=load;for(const x of [follow,tilt,zoom,rate,showMini])x.onchange=()=>{save();draw();};
++  slider.oninput=()=>{playing=false;routeStamp=null;at=+slider.value;play.textContent=t("Přehrát","Play");draw();};
++  selector.onchange=load;quality.onchange=load;
++  camera.onchange=()=>{follow.checked=true;save();draw();};
++  for(const x of [follow,tilt,zoom,rate,showMini,reveal,finishOverview,showHighlights])x.onchange=()=>{routeStamp=null;save();draw();};
+   const observer=new ResizeObserver(()=>{map?.resize();draw();});observer.observe(stage);
+   updateMini();frame=requestAnimationFrame(tick);load();
+   return ()=>{if(disposed)return;disposed=true;generation++;if(recording)finishRecord();cancelAnimationFrame(frame);observer.disconnect();map?.remove();root.remove();};
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-24 15:17:06.236195243 +0100
++++ WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-24 15:56:02.935579969 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.48";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.49";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.48/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-24 15:17:06.234199117 +0100
++++ WonderShift-View-v0.1.49/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-24 15:56:02.935238314 +0100
+@@ -1,7 +1,7 @@
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.48";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.48";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.48";
+-import { rideColor } from "./route-map.js?v=0.1.48";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.49";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.49";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.49";
++import { rideColor } from "./route-map.js?v=0.1.49";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -162,7 +162,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.48", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.49", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, overview},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -965,7 +965,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.48");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.49");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples);
+     for(const key of ["min_speed_can","max_speed_can","min_speed_gps","max_speed_gps","min_param:speed_auto","max_param:speed_auto"]){
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.49/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.48/custom_components/wondershift_view/manifest.json	2026-12-24 15:17:06.236409016 +0100
++++ WonderShift-View-v0.1.49/custom_components/wondershift_view/manifest.json	2026-12-24 15:56:02.944000169 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.48",
++  "version": "0.1.49",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/tests/replay-scenes.test.mjs WonderShift-View-v0.1.49/tests/replay-scenes.test.mjs
+--- WonderShift-View-v0.1.48/tests/replay-scenes.test.mjs	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.49/tests/replay-scenes.test.mjs	2026-12-24 15:58:23.677106206 +0100
+@@ -0,0 +1,34 @@
++import assert from "node:assert/strict";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera} from "../custom_components/wondershift_view/frontend/replay-scenes.js";
++import {timePosition} from "../custom_components/wondershift_view/frontend/replay3d.js";
++const start=Date.parse("2026-12-24T10:00:00Z");
++const row=(s,x,y,seg=1)=>[x,y,new Date(start+s*1000).toISOString(),null,null,null,[null,seg,s]];
++const seg=timedRoute([row(0,14,50),row(10,14.1,50.1),row(20,14.2,50.2),row(30,14.3,50.3,2),row(40,14.4,50.4,2),row(200,14.5,50.5,2)],start);
++assert.deepEqual(seg.map(s=>s.length),[3,2,1]);
++assert.equal(partialRoute(seg,0).length,0);
++assert.equal(partialRoute(seg,15)[0].length,3);
++assert.ok(Math.abs(partialRoute(seg,15)[0].at(-1)[0]-14.15)<1e-8);
++assert.equal(partialRoute(seg,35).length,2);
++assert.equal(partialRoute(seg,100).length,2);
++assert.equal(timePosition(seg.flat(),25),null);
++assert.equal(timePosition(seg.flat(),100),null);
++assert.ok(Math.abs(timePosition(seg.flat(),200)[0]-14.5)<1e-8);
++const peaks=highlights({height:[[0,100],[15,200],[30,180]],"moto:LEAN_DEG":[[0,0],[10,-43],[20,35]],gap:[[25,50]],empty:[[1,null]],hr:[[0,100],[200,140]]},seg,["@start","@finish","height","moto:LEAN_DEG","gap","empty","hr"]);
++assert.deepEqual(peaks.map(p=>p.key),["@start","@finish","height","moto:LEAN_DEG","hr"]);
++assert.equal(peaks[3].value,-43);
++assert.equal(peaks[4].time,200);
++assert.ok(Math.abs(peaks[2].coord[0]-14.15)<1e-8);
++assert.equal(visibleHighlights(peaks,100,1,false).length,0);
++assert.equal(visibleHighlights(peaks,100,1,true).length,5);
++const dateline=timedRoute([row(0,179.5,45),row(10,-179.5,45.1)],start);
++assert.deepEqual(routeBounds(dateline),[[179.5,45],[180.5,45.1]]);
++assert.ok(Math.abs(partialRoute(dateline,5)[0][1][0])===180);
++const opts={duration:200,rate:10,position:[14.1,50.1],heading:30,zoom:15,tilt:60,overview:{center:[14.2,50.2],zoom:10},finishOverview:true};
++assert.equal(filmCamera({...opts,at:0}).overview,true);
++assert.equal(filmCamera({...opts,at:100}).overview,false);
++assert.equal(filmCamera({...opts,at:100}).zoom,15);
++assert.equal(filmCamera({...opts,at:200}).zoom,10);
++assert.equal(filmCamera({...opts,at:200,finishOverview:false}).zoom,15);
++assert.equal(filmCamera({...opts,at:0,cinematic:false}).zoom,15);
++assert.equal(filmCamera({...opts,at:200,cinematic:false}).zoom,10);
++console.log("PASS cinematic camera, optional overview, route segments, seek, antimeridian, signed lean, unavailable values.");
+diff -ruN '--exclude=__pycache__' '--exclude=DIFF_0_1_48_to_0_1_49.patch' WonderShift-View-v0.1.48/tests/replay-ui.test.mjs WonderShift-View-v0.1.49/tests/replay-ui.test.mjs
+--- WonderShift-View-v0.1.48/tests/replay-ui.test.mjs	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.49/tests/replay-ui.test.mjs	2026-12-24 15:59:34.354503379 +0100
+@@ -0,0 +1,66 @@
++import assert from "node:assert/strict";
++import {openReplay} from "../custom_components/wondershift_view/frontend/replay3d.js";
++const labels=[],frames=new Map(),storage={},maps=[];
++let rafId=0;
++class Element{
++  constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent="";this.value="";this.checked=false;this.selectedIndex=0;this.clientWidth=1000;this.clientHeight=600;this.width=1000;this.height=600;}
++  append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);if(this.tag==="select"&&!this.children.slice(0,-1).length)this.value=node.value;if(this.tag==="head"&&node.tag==="script")queueMicrotask(()=>node.onload());}}
++  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
++  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
++  setAttribute(k,v){this[k]=v;}
++  querySelectorAll(selector){return walk(this).filter(x=>selector.startsWith(".")?x.className===selector.slice(1):false);}
++  querySelector(selector){return walk(this).find(x=>selector==="button.ws-add"&&x.tag==="button"&&x.className==="ws-add");}
++  getContext(){return {clearRect(){},fillRect(){},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
++  captureStream(){return {getVideoTracks:()=>[{requestFrame(){}}],getTracks:()=>[{stop(){}}]};}
++  click(){}
++}
++const walk=n=>[n,...n.children.flatMap(walk)];
++globalThis.document={createElement:t=>new Element(t),head:new Element("head"),body:new Element("body")};
++globalThis.localStorage={getItem:k=>storage[k],setItem:(k,v)=>storage[k]=v};
++globalThis.ResizeObserver=class{observe(){}disconnect(){}};
++globalThis.requestAnimationFrame=f=>{frames.set(++rafId,f);return rafId;};
++globalThis.cancelAnimationFrame=i=>frames.delete(i);
++globalThis.devicePixelRatio=1;
++globalThis.MediaRecorder=class{static isTypeSupported(){return true;}state="inactive";start(){this.state="recording";}stop(){this.state="inactive";}};
++class MapDouble{
++  constructor(){this.handlers={};this.sources={};this.canvas=new Element("canvas");maps.push(this);queueMicrotask(()=>this.handlers.load());}
++  on(name,cb){this.handlers[name]=cb;}
++  addSource(name,s){this.sources[name]={data:s.data,setData(d){this.data=d;}};}
++  getSource(n){return this.sources[n];}
++  addControl(){}setTerrain(){}addLayer(){}resize(){}remove(){}redraw(){}
++  jumpTo(v){this.camera=v;}
++  project([x,y]){return {x:400+(x-14)*100,y:300+(y-50)*100};}
++  getCanvas(){return this.canvas;}
++}
++globalThis.window={maplibregl:{Map:MapDouble,NavigationControl:class{}},MediaRecorder:globalThis.MediaRecorder};
++const parent=new Element("div"),start=Date.parse("2026-12-24T10:00:00Z");
++const samples=Array.from({length:11},(_,i)=>[14+i*.01,50+i*.01,new Date(start+i*10000).toISOString()]);
++const options={summary:{start_at:samples[0][2],duration_s:100},samples,tracks:[{points:samples.map(p=>p.slice(0,2))}],series:{speed_auto:[[0,20],[50,90],[100,30]],height:[[0,100],[100,200]]},meta:{speed_auto:{label:"Speed",unit:"km/h"},height:{label:"Elevation",unit:"m"}},settings:{},config:{},t:(_cs,en)=>en,close(){}};
++const close=await openReplay(parent,options);
++await new Promise(r=>setImmediate(r));
++const elements=()=>walk(parent);
++const byLabel=s=>elements().find(x=>x.tag==="label"&&x.textContent.trim()===s)?.children[0];
++const camera=elements().find(x=>x["aria-label"]==="Camera mode");
++const slider=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
++assert.equal(camera.value,"follow");assert.equal(byLabel("Show highlights").checked,false);
++assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
++camera.value="film";camera.onchange();
++for(const label of ["Show highlights","Reveal route progressively","Overview at finish"]){const n=byLabel(label);n.checked=true;n.onchange();}
++slider.value=50;slider.oninput();
++assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,6);
++assert.ok(labels.some(x=>x.includes("Max. Speed")&&x.includes("90")));
++slider.value=100;slider.oninput();
++assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
++assert.ok(labels.some(x=>x.includes("Max. Elevation")&&x.includes("200")));
++slider.value=20;slider.oninput();
++assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,3);
++const video=elements().find(x=>x.tag==="button"&&x.textContent==="Export video");
++assert.equal(video.disabled,false);
++byLabel("From (s)").value=90;byLabel("To (s)").value=100;
++video.onclick();assert.equal(video.textContent,"Finish export");
++video.onclick();assert.equal(video.textContent,"Export video");
++close();assert.equal(parent.children.length,0);
++const again=await openReplay(parent,options);await new Promise(r=>setImmediate(r));
++assert.equal(elements().find(x=>x["aria-label"]==="Camera mode").value,"film");
++assert.equal(byLabel("Show highlights").checked,true);again();
++console.log("PASS replay UI with DOM/map/recorder doubles: unchanged defaults, controls, route seek, labels, export wiring, preference restore.");

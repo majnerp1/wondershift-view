@@ -1,19 +1,26 @@
 """FIT pouze čteme; dekódované record zprávy převádíme na interní GeoJSON vzorky."""
 from datetime import datetime, timezone
 from math import isfinite
+from .activity_types import summary_of
 
 def fit_geojson(source):
     import fitdecode
     rows=[]
+    sports=[];sub_sports=[];fallback=[];fallback_sub=[]
     try:
         with fitdecode.FitReader(source, check_crc=fitdecode.CrcCheck.RAISE, error_handling=fitdecode.ErrorHandling.RAISE) as reader:
             for frame in reader:
-                if not isinstance(frame, fitdecode.FitDataMessage) or frame.name!="record":
+                if not isinstance(frame, fitdecode.FitDataMessage):
                     continue
                 fields={f.name:f for f in frame.fields}
                 def value(key):
                     f=fields.get(key)
                     return f.value if f else None
+                # session je typ skutečného záznamu; sport je záložní zpráva.
+                if frame.name in ("session","sport"):
+                    target,subtarget=(sports,sub_sports) if frame.name=="session" else (fallback,fallback_sub)
+                    target.append(value("sport"));subtarget.append(value("sub_sport"))
+                if frame.name!="record":continue
                 t=value("timestamp")
                 if not isinstance(t,datetime): continue
                 if t.tzinfo is None:t=t.replace(tzinfo=timezone.utc)
@@ -32,7 +39,7 @@ def fit_geojson(source):
                 for name,f in fields.items():
                     if name in ("timestamp","position_lat","position_long","speed","enhanced_speed","altitude","enhanced_altitude") or not numeric(f.value):continue
                     extras[name]={"value":f.value,"unit":str(f.units or ""),"mapped":True}
-                props={"kind":"sample","time":t.isoformat(),"gps":{"gps_speed_mps":speed},"dbc":extras}
+                props={"kind":"sample","time":t.isoformat(),"gps":{"gps_speed_mps":speed},"fit":extras}
                 if numeric(height):props["_route_height"]=height
                 rows.append({"type":"Feature","geometry":{"type":"Point","coordinates":coord} if coord is not None else None,"properties":props})
     except (fitdecode.FitError, IndexError, OverflowError) as exc:
@@ -50,4 +57,4 @@ def fit_geojson(source):
         if coord:line.append(coord[:2])
         last=at
     if line:segments.append(line)
-    return {"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":line},"properties":{"kind":"track"}} for line in segments]+rows}
+    return {"type":"FeatureCollection","properties":summary_of(sports,sub_sports) or summary_of(fallback,fallback_sub),"features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":line},"properties":{"kind":"track"}} for line in segments]+rows}

@@ -1,8 +1,86 @@
-# WonderShift View 0.1.48
+# WonderShift View 0.1.53
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## 0.1.53 — hodnoty na značkách a při tisku
+
+- Vystředěné zkratky ve všech kulatých značkách, malý trojúhelník u horního/dolního okraje. Volba **Zobrazovat hodnoty u značek** v 2D (výchozí vypnuto).
+- Hodnota a menší jednotka v zaobleném políčku stejné šířky jako kolečko. V MapLibre 3D i ve videu standardně viditelné; Google 3D použije vlastní značku, pokud ji API nabízí, jinak nativní popisek s hodnotou.
+- JPG a PDF zahrnují hodnoty automaticky, i když je interaktivní 2D mapa skrývá. Při kolizi se značky odsunou a propoj značky vede ke skutečnému místu. Pokud se nevejdou, export připojí seznam značek.
+- ABS zůstává bez trojúhelníku a bez prázdného políčka hodnoty.
+
+## 0.1.52 — sjednocené značky extrémů
+
+- Bílé kulaté 2D značky s výraznou zkratkou veličiny a malým trojúhelníkem nahoře (max., oranžová) nebo dole (min., modrá). Start a cíl se nemění. Zaznamenaný zásah ABS je fialové kolečko ABS bez trojúhelníku (nikoli min./max.) a v 3D samostatná volitelná událost.
+- Po kliknutí se zobrazí název, hodnota a čas; značky se při přesně shodné poloze rozloží vedle sebe.
+- Stejné barvy a zkratky v 3D Replay a mapových exportech, samostatná volba minim/maxim i v 3D. Původní volby maxima zůstávají.
+- Záznamy, výpočty a identifikátory parametrů se nemění.
+
+## 0.1.51 — plynulý 3D průlet a poloha Google 3D
+
+- Tlačítko **Plynulý průlet** nastaví sledování, klidný filmový úhel kamery, postupné kreslení trasy a značky včetně závěrečného přehledu. Další nastavení zůstávají volitelná.
+- Google 3D zobrazuje samostatnou pohyblivou značku polohy, nezávislou na značkách extrémů a zapnutí sledování.
+- Kamera má vyhlazenou polohu a směr; filmový režim se neotáčí podle každé změny směru GPS. Google používá výšku záznamu, pokud je dostupná, a aktualizuje kameru nejvýše přibližně 30× za sekundu.
+- Při výpadku platné polohy značka zmizí, nepřemosťují se mezery. Export Google zůstává zakázán.
+
+## 0.1.50 — typ aktivity, sportovní parametry a formát Mini
+
+- **Typ aktivity** FIT čteme ze standardních zpráv session/sport; GPX z
+  explicitního trk/type. Moto lze poznat z vlastních číselných motocyklových
+  parametrů. Běžné sporty seskupujeme (Moto, Kolo, Pěší, Běh, Běžky, Lyže,
+  Plavání atd.), další explicitně pojmenované sporty zůstanou čitelné.
+  Nezařazujeme podle rychlosti, názvu souboru nebo připojeného Bridge.
+  Pokud typ ani složka nejsou uvedeny, platí Bez kategorie. Stávající složky
+  zůstávají volitelnými kategoriemi, tedy stejný soubor může mít typ i vlastní
+  složkovou kategorii. Soubor se nikam nepřesouvá a součty počítají jízdu jen
+  jednou. Filtr kategorií platí pro knihu, statistiky i mapu. Obnovitelný
+  SQLite index se při příští indexaci přepočítá na verzi 6.
+- **Sportovní parametry** používají samostatné skupiny FIT a GPX (původní
+  DBC je nadále skutečná DBC telemetrie). Běžné položky mají čitelné
+  popisky v CZ/EN, technické neznámé položky FIT jsou standardně skryté,
+  ale lze je zapnout v detailu jízdy (platí také pro 3D). Význam
+  nedokumentovaných polí nehádáme. Dříve uložené volby grafů, značek a
+  Mini se převedou, pokud je nový klíč jednoznačně dostupný.
+- **Časové propojení** není závislé na typu aktivity/složce; typ hlavního
+  záznamu zůstává při doplnění hodnot z FIT nezměněný.
+- **Mini v 3D Replay**: počet desetinných míst 0–3 pro každou dlaždici,
+  stejný při přehrávání i v exportu. Výchozí nadmořská výška, tep a otáčky
+  jsou celé, rychlost a teplota na jedno, tlak v bar na dvě desetinná místa.
+  Volba se ukládá lokálně. Jazyk View určuje desetinný oddělovač.
+- Žádné automatické stahování z Garmin Connect, změny MQTT ani změny
+  Control/Bridge/Lab. FIT dekodér je stále fitdecode 0.11.0. Zdroje standardu:
+  https://developer.garmin.com/fit/ a https://github.com/garmin/fit-python-sdk.
+  Testy nových funkcí používají náhradní FIT dekodér, skutečný GPX a regresní
+  kontrolu časového propojení. Dva původní binární FIT testy zde vyžadují
+  nedostupnou závislost fitdecode; reálný FIT a WebGL ověř na HA.
+
+## 0.1.49 — volitelné filmové 3D Replay
+
+- Na horní liště je volba **Sledování jízdy / Filmový průlet**. Film začíná
+  pohledem na trasu, přiblíží se k pohybu jezdce a používá šikmý pohled
+  s předstihem směru. Původní sledování zůstává výchozí. Ruční posun kamery
+  v MapLibre vypne sledování, znovu je lze zapnout.
+- V sekci **Průlet a značky** nezávisle zapni postupné vykreslování trasy,
+  celkový pohled na konci nebo značky. Značky vyber z dostupných časovaných
+  parametrů: maximum rychlosti CAN/GPS, výšky, tepu, otáček a dalších;
+  u náklonu největší absolutní hodnota se zachovaným znaménkem. Start a cíl
+  jsou volitelné. Značky se ukazují v okolí času průjezdu a v celkovém pohledu.
+  Pokud čas skutečného maxima nemá platnou polohu, značka nevznikne; poloha
+  mezi vzorky se interpoluje pouze v rámci GPS segmentu (mezera nejvýše 120 s).
+  Při překryvu se popisky skládají nebo se některé potlačí. Výběr i režim jsou
+  zapamatovány lokálně v prohlížeči; chybějící parametry se nedopočítávají.
+- MapLibre kreslí popisky a svislé spojnice na stejném plátně jako Mini,
+  takže jsou zahrnuty v exportu WebM. Při celkovém pohledu na konci celé
+  jízdy export podrží poslední scénu přibližně dvě sekundy. Google používá
+  nativní 3D značky a export zůstává zakázán. Jiná licenční omezení zůstávají.
+- Mění se pouze View (frontend a registrace nového JS modulu), ne archiv,
+  MQTT, Control, Bridge ani Lab. MapLibre verze zůstává stejná.
+- Ověření: testy čistých výpočtů a test UI s náhradami mapového enginu,
+  DOM a rekordéru. Živý WebGL, Google 3D a skutečný export v prohlížeči je nutné
+  prověřit na HA; zde není dostupný běžící Chromium. FIT testy nebyly
+  spuštěny úspěšně kvůli chybějící závislosti fitdecode v testovacím prostředí.
 
 ## 0.1.48 — přehlednější mapové zdroje
 

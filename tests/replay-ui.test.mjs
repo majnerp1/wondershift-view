@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import {openReplay} from "../custom_components/wondershift_view/frontend/replay3d.js";
+const labels=[],frames=new Map(),storage={},maps=[];
+let rafId=0;
+class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent="";this.value="";this.checked=false;this.selectedIndex=0;this.clientWidth=1000;this.clientHeight=600;this.width=1000;this.height=600;}
+  append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);if(this.tag==="select"&&!this.children.slice(0,-1).length)this.value=node.value;if(this.tag==="head"&&node.tag==="script")queueMicrotask(()=>node.onload());}}
+  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
+  setAttribute(k,v){this[k]=v;}
+  querySelectorAll(selector){return walk(this).filter(x=>selector.startsWith(".")?x.className===selector.slice(1):false);}
+  querySelector(selector){return walk(this).find(x=>selector==="button.ws-add"&&x.tag==="button"&&x.className==="ws-add");}
+  getContext(){return {save(){},restore(){},translate(){},scale(){},roundRect(){},closePath(){},clearRect(){},fillRect(){},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
+  captureStream(){return {getVideoTracks:()=>[{requestFrame(){}}],getTracks:()=>[{stop(){}}]};}
+  click(){}
+}
+const walk=n=>[n,...n.children.flatMap(walk)];
+globalThis.document={createElement:t=>new Element(t),head:new Element("head"),body:new Element("body")};
+globalThis.localStorage={getItem:k=>storage[k],setItem:(k,v)=>storage[k]=v};
+globalThis.ResizeObserver=class{observe(){}disconnect(){}};
+globalThis.requestAnimationFrame=f=>{frames.set(++rafId,f);return rafId;};
+globalThis.cancelAnimationFrame=i=>frames.delete(i);
+globalThis.devicePixelRatio=1;
+globalThis.MediaRecorder=class{static isTypeSupported(){return true;}state="inactive";start(){this.state="recording";}stop(){this.state="inactive";}};
+class MapDouble{
+  constructor(){this.handlers={};this.sources={};this.canvas=new Element("canvas");maps.push(this);queueMicrotask(()=>this.handlers.load());}
+  on(name,cb){this.handlers[name]=cb;}
+  addSource(name,s){this.sources[name]={data:s.data,setData(d){this.data=d;}};}
+  getSource(n){return this.sources[n];}
+  addControl(){}setTerrain(){}addLayer(){}resize(){}remove(){}redraw(){}
+  jumpTo(v){this.camera=v;}
+  project([x,y]){return {x:400+(x-14)*100,y:300+(y-50)*100};}
+  getCanvas(){return this.canvas;}
+}
+globalThis.window={maplibregl:{Map:MapDouble,NavigationControl:class{}},MediaRecorder:globalThis.MediaRecorder};
+const parent=new Element("div"),start=Date.parse("2026-12-24T10:00:00Z");
+const samples=Array.from({length:11},(_,i)=>[14+i*.01,50+i*.01,new Date(start+i*10000).toISOString()]);
+const options={summary:{start_at:samples[0][2],duration_s:100},samples,tracks:[{points:samples.map(p=>p.slice(0,2))}],series:{speed_auto:[[0,20],[50,90],[100,30]],height:[[0,100],[100,200]]},meta:{speed_auto:{label:"Speed",unit:"km/h"},height:{label:"Elevation",unit:"m"}},events:[{properties:{kind:"abs",Čas:new Date(start+50000).toISOString()},geometry:{coordinates:[14.05,50.05]}}],settings:{},config:{},t:(_cs,en)=>en,close(){}};
+const close=await openReplay(parent,options);
+await new Promise(r=>setImmediate(r));
+const elements=()=>walk(parent);
+const byLabel=s=>elements().find(x=>x.tag==="label"&&x.textContent.trim()===s)?.children[0];
+const camera=elements().find(x=>x["aria-label"]==="Camera mode");
+const slider=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
+assert.equal(camera.value,"follow");assert.equal(byLabel("Show highlights").checked,false);
+assert.ok(labels.some(x=>x==="20.0 km/h"||x==="20,0 km/h")); // fixed one decimal for speed
+assert.ok(labels.includes("100 m")); // fixed zero decimals for height
+const decimals=elements().find(x=>x.tag==="label"&&x.textContent.trim()==="Decimals").children[0];
+decimals.value=2;decimals.onchange();
+assert.ok(labels.some(x=>x==="20.00 km/h"||x==="20,00 km/h"));
+assert.equal(JSON.parse(storage["wondershift-replay3d-v1"]).mini[0].decimals,2);
+assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
+camera.value="film";camera.onchange();
+for(const label of ["Show highlights","Reveal route progressively","Overview at finish"]){const n=byLabel(label);n.checked=true;n.onchange();}
+const eventToggle=byLabel("ABS intervention");assert.ok(eventToggle);eventToggle.checked=true;eventToggle.onchange();
+const minimum=byLabel("Min. Speed");assert.ok(minimum);minimum.checked=true;minimum.onchange();
+slider.value=50;slider.oninput();
+assert.ok(labels.includes("ABS"));
+assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,6);
+assert.ok(labels.includes("SPD")&&labels.includes("90.0"));
+slider.value=100;slider.oninput();
+assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
+assert.ok(labels.includes("ALT")&&labels.includes("200"));
+slider.value=20;slider.oninput();
+assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,3);
+const video=elements().find(x=>x.tag==="button"&&x.textContent==="Export video");
+assert.equal(video.disabled,false);
+byLabel("From (s)").value=90;byLabel("To (s)").value=100;
+video.onclick();assert.equal(video.textContent,"Finish export");
+video.onclick();assert.equal(video.textContent,"Export video");
+close();assert.equal(parent.children.length,0);
+const again=await openReplay(parent,options);await new Promise(r=>setImmediate(r));
+assert.equal(elements().find(x=>x["aria-label"]==="Camera mode").value,"film");
+assert.equal(byLabel("Show highlights").checked,true);again();
+console.log("PASS replay UI with DOM/map/recorder doubles: unchanged defaults, controls, route seek, labels, export wiring, preference restore.");
+
+// Google 3D double: moving marker independent of highlights/camera, stable instance,
+// route reveal, correct camera altitude and clean disappearance over missing GPS.
+class GoogleMapDouble extends Element{constructor(options){super("google-map");Object.assign(this,options);}}
+class MarkerDouble extends Element{constructor(options){super("google-marker");Object.assign(this,options);}}
+class CustomMarkerDouble extends Element{constructor(options){super("google-custom-marker");Object.assign(this,options);}}
+class LineDouble extends Element{constructor(options){super("google-line");Object.assign(this,options);}}
+class PinDouble extends Element{constructor(options){super("google-pin");Object.assign(this,options);}}
+window.google={maps:{importLibrary:async name=>name==="marker"?{PinElement:PinDouble}:{Map3DElement:GoogleMapDouble,MarkerElement:CustomMarkerDouble,Marker3DElement:MarkerDouble,Polyline3DElement:LineDouble}}};
+const gOptions={...options,settings:{maps:[{name:"Google 3D",type:"google",api_key:"test-key"}]},samples:[samples[0],samples[1],samples[2],samples[8],samples[9],samples[10]].map((p,i)=>[...p,null,null,null,[null,i<3?1:2]])};
+const gClose=await openReplay(parent,gOptions);await new Promise(r=>setImmediate(r));
+const source=elements().find(x=>x.tag==="select"&&x.children.some(y=>y.textContent==="Google 3D"));
+source.value="1";await source.onchange();
+const g=elements().find(x=>x instanceof GoogleMapDouble);
+assert.ok(g);
+assert.equal(elements().find(x=>x.tag==="button"&&x.textContent==="Export video").disabled,true);
+elements().find(x=>x.tag==="button"&&x.textContent==="Smooth flyover").onclick();
+const seek=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
+const marker=()=>g.children.find(x=>x instanceof MarkerDouble&&x.zIndex===1000);
+const first=marker();assert.ok(first);seek.value=100;seek.oninput();assert.ok(g.children.some(n=>n instanceof CustomMarkerDouble&&n.children[0]?.innerHTML.includes("200")));seek.value=0;seek.oninput();
+assert.equal(byLabel("Follow").checked,true);
+assert.equal(byLabel("Reveal route progressively").checked,true);
+byLabel("Show highlights").checked=false;byLabel("Show highlights").onchange();
+seek.value=15;seek.oninput();
+assert.equal(marker(),first);
+assert.ok(Math.abs(first.position.lng-14.015)<1e-8);
+assert.equal(g.center.altitude,115);
+const savedCenter=g.center;
+byLabel("Follow").checked=false;byLabel("Follow").onchange();
+seek.value=20;seek.oninput();
+assert.equal(g.center,savedCenter);
+assert.ok(Math.abs(marker().position.lng-14.02)<1e-8);
+seek.value=50;seek.oninput();assert.equal(marker(),undefined);
+seek.value=90;seek.oninput();assert.ok(marker());
+gClose();assert.equal(parent.children.length,0);
+console.log("PASS Google 3D double: independent marker, seek, follow off, GPS gap, altitude, preset, export lock.");

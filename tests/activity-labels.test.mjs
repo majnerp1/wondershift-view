@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey,upgradedSportKey} from "../custom_components/wondershift_view/frontend/activity-labels.js";
+const cs=(a,b)=>a,en=(a,b)=>b;
+assert.equal(categoryLabel("Kolo",en),"Cycling");
+assert.equal(categoryLabel("",cs),"Bez kategorie");
+assert.equal(categoryLabel("Rodina",en),"Rodina");
+assert.equal(sportLabel("fit:heart_rate","Heart rate · FIT",cs),"Tepová frekvence · FIT");
+assert.equal(sportLabel("linked:a.fit:fit:heart_rate","Heart rate · FIT · a.fit",cs),"Tepová frekvence · FIT · a.fit");
+assert.equal(sportLabel("dbc:heart_rate","heart_rate · dbc",cs),"heart_rate · dbc");
+assert.equal(unknownSportKey("max_param:linked:a.fit:fit:unknown_135"),true);
+assert.equal(unknownSportKey("dbc:unknown_135"),false);
+assert.equal(legacySportKey("graph-fit:heart_rate"),"graph-dbc:heart_rate");
+assert.equal(upgradedSportKey("dbc:heart_rate",["fit:heart_rate"]),"fit:heart_rate");
+assert.equal(upgradedSportKey("dbc:heart_rate",["dbc:heart_rate","fit:heart_rate"]),"dbc:heart_rate");
+console.log("PASS activity labels, unknown visibility, saved preference keys.");

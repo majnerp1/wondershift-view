@@ -4,6 +4,10 @@ from .ride_identity import WW
 
 UNITS = {"SPEED_KMH":"km/h","RPM":"rpm","LEAN_DEG":"°","ODO_KM":"km","THROTTLE_PCT":"%","COOLANT_C":"°C","AMBIENT_C":"°C"}
 
+SPORT_LABELS={"heart_rate":"Heart rate","hr":"Heart rate","cadence":"Cadence","cad":"Cadence",
+              "distance":"Distance","temperature":"Temperature","atemp":"Air temperature",
+              "wtemp":"Water temperature","power":"Power","fractional_cadence":"Fractional cadence",
+              "cycle_length16":"Cycle length"}
 def numeric(value):
     return value if type(value) in (int,float) and math.isfinite(value) else None
 
@@ -18,7 +22,7 @@ def parameters(props, gps_speed):
     ):
         if numeric(value) is not None:
             yield key,label,unit,value
-    for group in ("moto","esp","state","dbc","gps"):
+    for group in ("moto","esp","state","dbc","gps","fit","gpx"):
         fields = props.get(group) or {}
         if not isinstance(fields,dict): continue
         for key, raw in fields.items():
@@ -26,12 +30,15 @@ def parameters(props, gps_speed):
             if (group=="moto" and key in ("SPEED_KMH","RPM")) or (group=="gps" and key=="gps_speed_mps"):
                 continue
             unit = UNITS.get(key,"")
-            if group=="dbc":
+            if group in ("dbc","fit","gpx"):
                 if not isinstance(raw,dict) or raw.get("mapped") is False: continue
                 unit = str(raw.get("unit") or "")[:40]
                 raw = raw.get("value")
             if numeric(raw) is not None:
-                yield f"{group}:{key}",f"{key} · {group}",unit,raw
+                label = SPORT_LABELS.get(key,key.replace("_"," ")) if group in ("fit","gpx") else key
+                if group in ("fit","gpx") and key.startswith("unknown_"):
+                    label="Unknown field "+key.removeprefix("unknown_")
+                yield f"{group}:{key}",f"{label} · {group.upper() if group in ('fit','gpx') else group}",unit,raw
 
 def gpx_telemetry(root):
     """Samostatné časované WW vzorky, včetně vzorků bez GPS."""

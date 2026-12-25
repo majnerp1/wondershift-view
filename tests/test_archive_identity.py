@@ -64,7 +64,7 @@ class TestRide(unittest.TestCase):
             self.assertEqual(rides[0]["vehicle_vins"],["ABC1234"])
             self.assertNotIn("bridge_macs",archive.detail("ride")["summary"])
             with archive.connect() as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
 
     def test_strip_legacy_mac_without_rescan(self):
         with tempfile.TemporaryDirectory() as work:

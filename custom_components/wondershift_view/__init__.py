@@ -29,7 +29,7 @@ async def async_setup(hass, config):
     frontend = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "maplibre-gl.js", "maplibre-gl.css")
+        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "replay-scenes.js", "activity-labels.js", "extreme-markers.js", "maplibre-gl.js", "maplibre-gl.css")
     ] + [
         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
     ])

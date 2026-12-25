@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import {abbreviation,extremeStyle,extremeSvg,customMarkerKind,eventKey,markerValue,badgeHeight} from "../custom_components/wondershift_view/frontend/extreme-markers.js";
+import makePlugin from "../custom_components/wondershift_view/frontend/route-point-tooltip.js";
+import {highlights} from "../custom_components/wondershift_view/frontend/replay-scenes.js";
+assert.equal(abbreviation("max_param:fit:heart_rate"),"HR");
+assert.equal(abbreviation("min_param:moto:LEAN_DEG"),"LEAN");
+assert.equal(abbreviation("max_elevation"),"ALT");
+assert.equal(abbreviation("max_speed_gps"),"GPS");
+assert.equal(abbreviation("max_speed_can"),"CAN");
+assert.equal(abbreviation("max_param:dbc:Coolant"),"COOL");
+const high=extremeStyle("max_elevation"),low=extremeStyle("min_elevation"),abs=extremeStyle("abs");
+assert.equal(high.edge,"max");assert.equal(low.edge,"min");assert.equal(abs.edge,"event");
+assert.notEqual(high.color,low.color);assert.ok(customMarkerKind("abs"));assert.ok(eventKey("moto:ABS_INTERVENTION"));
+assert.match(extremeSvg(high),/M15 9/);assert.match(extremeSvg(low),/M15 27/);
+assert.ok(!extremeSvg(abs).includes("<path"));assert.match(extremeSvg(abs),/>ABS<\/text>/);
+assert.ok(!extremeSvg(extremeStyle("max_param:dbc:<script>")).includes("<script>"));
+const marks=highlights({height:[[0,100],[10,200],[20,90]]},[[[0,14,50],[20,14.2,50.2]]],["height","@min:height"]);
+assert.deepEqual(marks.map(m=>[m.key,m.value,m.time]),[["height",200,10],["@min:height",90,20]]);
+// Plugin v režimu Leaflet: dva extrémy na shodném místě mají různý vizuální posun a vlastní popisek.
+const layers=[];
+class Marker{
+ constructor(position,options){this.position=position;this.options=options;}
+ addTo(){layers.push(this);return this;}
+ bindTooltip(label,options){this.tip=label;this.tipOptions=options;return this;}
+ getTooltip(){return this.tip;}
+ getLatLng(){return {equals:()=>true};}
+ on(){}
+ remove(){this.removed=true;}
+}
+const L={divIcon:o=>o,marker:(p,o)=>new Marker(p,o),Marker,tooltip:()=>({remove(){}})};
+globalThis.document={createElement:()=>({textContent:""})};
+globalThis.CustomEvent=class{};
+const map={getContainer:()=>({addEventListener(){},removeEventListener(){},dispatchEvent(){}}),eachLayer(){},on(){},off(){}};
+const Plugin=makePlugin(L,class{constructor(map){this.map=map;}});
+const plugin=new Plugin(map,"test",{extremeMarkers:[{lat:50,lon:14,style:high,value:{number:"305",unit:"m"},label:"max ALT"},{lat:50,lon:14,style:abs,label:"ABS"}]});
+plugin.renderMap();
+assert.equal(layers.length,2);
+assert.notEqual(layers[0].options.icon.iconAnchor[0],layers[1].options.icon.iconAnchor[0]);
+assert.equal(layers[0].tip.textContent,"max ALT");assert.equal(layers[0].options.icon.iconSize[1],62);assert.match(layers[0].options.icon.html,/305/);assert.equal(layers[1].options.icon.iconSize[1],36);
+assert.equal(layers[1].tip.textContent,"ABS");
+plugin.destroy();assert.ok(layers.every(m=>m.removed));
+console.log("PASS extrema styles, safe abbreviations, distinct colors, ABS event, min selection, Leaflet markers and cleanup.");
+
+const value=markerValue({kind:"max_elevation",Hodnota:"305.6 m"});
+assert.deepEqual(value,{number:"305.6",unit:"m"});
+assert.equal(markerValue({kind:"abs",Hodnota:"1"}),null);
+assert.equal(badgeHeight(value),62);
+assert.match(extremeSvg(high,value),/305.6/);
+assert.match(extremeSvg(high,value),/y="18" dominant-baseline="central"/);
+assert.match(extremeSvg(low,value),/y="18" dominant-baseline="central"/);
+assert.ok(!extremeSvg(abs,value).includes("<rect"));
+
+const {exportMapImage}=await import("../custom_components/wondershift_view/frontend/ride-export.js");
+const texts=[];const noop=()=>{};
+globalThis.document={createElement:()=>({getContext:()=>({scale:noop,fillRect:noop,beginPath:noop,moveTo:noop,lineTo:noop,stroke:noop,save:noop,restore:noop,translate:noop,arc:noop,fill:noop,closePath:noop,roundRect:noop,fillText:v=>texts.push(v),measureText:v=>({width:v.length*7})})})};
+const fixture={geometry:{coordinates:[14,50]},properties:{kind:"max_elevation",Název:"Max. výška",Hodnota:"305.6 m"}};
+const canvas=await exportMapImage(null,[],[fixture],[],{width:360,height:300,point:()=>({x:180,y:150})});
+assert.ok(texts.includes("305.6")&&texts.includes("m"));
+assert.equal(canvas.wondershiftNeedsLegend,false);
+const cramped=await exportMapImage(null,[],Array(100).fill(fixture),[],{width:120,height:120,point:()=>({x:60,y:40})});
+assert.equal(cramped.wondershiftNeedsLegend,true);
+console.log("PASS printed marker values and collision fallback.");
