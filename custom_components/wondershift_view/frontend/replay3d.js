@@ -1,10 +1,10 @@
-import {groupedParameters} from "./analysis-layout.js?v=0.1.55";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.55";
-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.55";
-import {upgradedSportKey} from "./activity-labels.js?v=0.1.55";
+import {groupedParameters} from "./analysis-layout.js?v=0.1.56";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.56";
+import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.56";
+import {upgradedSportKey} from "./activity-labels.js?v=0.1.56";
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.55";
-import {mapSources} from "./view-settings.js?v=0.1.55";
+import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.56";
+import {mapSources} from "./view-settings.js?v=0.1.56";
 const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
 const preference="wondershift-replay3d-v1";
 const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";

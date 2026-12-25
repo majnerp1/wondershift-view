@@ -1,0 +1,195 @@
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/README.md WonderShift-View-v0.1.56/README.md
+--- WonderShift-View-v0.1.55/README.md	2026-12-25 18:01:56.271401025 +0100
++++ WonderShift-View-v0.1.56/README.md	2026-12-25 18:32:31.871993034 +0100
+@@ -1,9 +1,13 @@
+-# WonderShift View 0.1.55
++# WonderShift View 0.1.56
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.56 — oprava načtení karty v HA
++
++- Registrace chybějících statických cest analysis-layout.js a marker-layout.js. Žádné změny konfigurace, dat, map ani funkcí.
++
+ ## 0.1.55 — 3D Replay: viditelnost trasy a rozměry
+ 
+ - Google 3D: trasa zůstává na skutečných GPS souřadnicích a s kotvením k terénu, ale je povoleno vykreslení zakrytých úseků (mosty, 3D geometrie). Používá se aktuální vlastnost path s fallbackem na coordinates. Po prvním dokončení scény se trasa znovu obnoví a při pauze se aktualizuje do přesného času. Přepnutí podkladu zachová čas a dosavadní režim postupného kreslení, GPS mezery se nepřemosťují.
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/TEST_0_1_56.md WonderShift-View-v0.1.56/TEST_0_1_56.md
+--- WonderShift-View-v0.1.55/TEST_0_1_56.md	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.56/TEST_0_1_56.md	2026-12-25 18:32:34.380161585 +0100
+@@ -0,0 +1,6 @@
++# Ověření 0.1.56
++- Nový regresní test registrace všech lokálních JS modulů a jejich importů v HA prošel.
++- Všech devět dosavadních JS testovacích souborů prošlo.
++- Python syntaxe integrace ověřena.
++- Skutečný běh HA není v tomto prostředí dostupný; ověření po instalaci a restartu.
++- Změna pouze v registraci dvou souborů a číslech verze (obnovení cache).
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/__init__.py WonderShift-View-v0.1.56/custom_components/wondershift_view/__init__.py
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/__init__.py	2026-12-25 08:37:01.707319666 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/__init__.py	2026-12-25 18:32:31.863119769 +0100
+@@ -29,7 +29,7 @@
+     frontend = Path(__file__).parent / "frontend"
+     await hass.http.async_register_static_paths([
+         StaticPathConfig(f"/wondershift-view/{name}", str(frontend / name), False)
+-        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "replay-scenes.js", "activity-labels.js", "extreme-markers.js", "maplibre-gl.js", "maplibre-gl.css")
++        for name in ("wondershift-view-card.js", "wondershift-logo.png", "route-map.js", "route-point-tooltip.js", "ride-export.js", "wondershift-dashboard.js", "vehicle-profiles.js", "view-settings.js", "replay3d.js", "replay-scenes.js", "activity-labels.js", "extreme-markers.js", "analysis-layout.js", "marker-layout.js", "maplibre-gl.js", "maplibre-gl.css")
+     ] + [
+         StaticPathConfig("/wondershift-view/export-logo.png", str(frontend.parent / "brand" / "icon.png"), False),
+     ])
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 18:00:49.899506842 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 18:32:31.871566280 +0100
+@@ -1,4 +1,4 @@
+-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.55";
++import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.56";
+ /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const wrap=v=>((v+180)%360+360)%360-180;
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 18:01:30.233816382 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 18:32:31.868365476 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters} from "./analysis-layout.js?v=0.1.55";
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.55";
+-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.55";
+-import {upgradedSportKey} from "./activity-labels.js?v=0.1.55";
++import {groupedParameters} from "./analysis-layout.js?v=0.1.56";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.56";
++import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.56";
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.56";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.55";
+-import {mapSources} from "./view-settings.js?v=0.1.55";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.56";
++import {mapSources} from "./view-settings.js?v=0.1.56";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/ride-export.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/ride-export.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 18:00:49.899357316 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 18:32:31.871440911 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.55";
+-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.55";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.56";
++import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.56";
+ export function download(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const link = document.createElement("a");
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-map.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-map.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 18:00:49.895807393 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 18:32:31.868544956 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.55";
++import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.56";
+ // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
+ export function rideColor(id) {
+   let hash = 0;
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-point-tooltip.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-point-tooltip.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 18:00:49.895671300 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 18:32:31.866209175 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts} from "./marker-layout.js?v=0.1.55";
+-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.55";
++import {placeCallouts} from "./marker-layout.js?v=0.1.56";
++import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.56";
+ function nearLine(points, cursor) {
+   for (let index = 0; index < points.length; index++) {
+     const start = points[Math.max(0, index - 1)];
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 18:00:49.899615846 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 18:32:31.871691109 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.55";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.56";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 18:00:49.898725804 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 18:32:31.870051848 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.55";
+-import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.55";
+-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.55";
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.55";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.55";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.55";
+-import { rideColor } from "./route-map.js?v=0.1.55";
++import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.56";
++import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.56";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.56";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.56";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.56";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.56";
++import { rideColor } from "./route-map.js?v=0.1.56";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -175,7 +175,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.55", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.56", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -998,7 +998,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.55");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.56");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.56/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.55/custom_components/wondershift_view/manifest.json	2026-12-25 18:00:49.899847295 +0100
++++ WonderShift-View-v0.1.56/custom_components/wondershift_view/manifest.json	2026-12-25 18:32:31.866039319 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.55",
++  "version": "0.1.56",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN '--exclude=DIFF*' WonderShift-View-v0.1.55/tests/test_frontend_static_paths.py WonderShift-View-v0.1.56/tests/test_frontend_static_paths.py
+--- WonderShift-View-v0.1.55/tests/test_frontend_static_paths.py	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.56/tests/test_frontend_static_paths.py	2026-12-25 18:32:31.881173585 +0100
+@@ -0,0 +1,31 @@
++"""Regrese: každý lokální import frontendu musí být dostupný přes HA."""
++import ast
++import re
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "wondershift_view"
++
++class StaticPathsTest(unittest.TestCase):
++    def test_all_frontend_modules_served(self):
++        tree = ast.parse((ROOT / "__init__.py").read_text())
++        registered = set()
++        for node in ast.walk(tree):
++            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "StaticPathConfig":
++                if isinstance(node.args[0], ast.JoinedStr):
++                    for comp in ast.walk(tree):
++                        if isinstance(comp, ast.comprehension) and isinstance(comp.target, ast.Name) and comp.target.id == "name" and isinstance(comp.iter, ast.Tuple):
++                            registered.update(str(ast.literal_eval(item)) for item in comp.iter.elts)
++        frontend = ROOT / "frontend"
++        for path in frontend.glob("*.js"):
++            if path.name == "maplibre-gl.js":
++                continue
++            self.assertIn(path.name, registered, f"HA nepublikuje {path.name}")
++            for dep in re.findall(r'["\x27]\./([^"\x27?]+\.js)(?:\?[^"\x27]*)?["\x27]', path.read_text()):
++                self.assertIn(dep, registered, f"{path.name}: {dep} není publikován")
++                self.assertTrue((frontend / dep).is_file(), dep)
++        for name in registered:
++            self.assertTrue((frontend / name).is_file(), name)
++
++if __name__ == "__main__":
++    unittest.main()
