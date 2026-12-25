@@ -1,5 +1,5 @@
-import {placeCallouts} from "./marker-layout.js?v=0.1.58";
-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.58";
+import {placeCallouts} from "./marker-layout.js?v=0.2.0";
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.0";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];
@@ -25,6 +25,7 @@ export default function (L, Plugin) {
       this.extremeLayers=[];
       this.labels = options.labels || [];
       this.overview = options.overview || [];
+      this.moreLabel = options.moreLabel || "dalších";
     }
 
     renderMap() {
@@ -108,7 +109,7 @@ export default function (L, Plugin) {
       }
       if (matches.length > 5) {
         const row = document.createElement("div");
-        row.textContent = `+ ${matches.length - 5} dalších`;
+        row.textContent = `+ ${matches.length - 5} ${this.moreLabel}`;
         content.append(row);
       }
       this.tooltip.setLatLng(event.latlng).setContent(content).addTo(this.map);

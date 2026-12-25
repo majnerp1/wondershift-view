@@ -1,8 +1,16 @@
-# WonderShift View 0.1.58
+# WonderShift View 0.2.0
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## 0.2.0 — vydání pro praktické testování
+
+- Pouze přeznačení vydání 0.1.59 na 0.2.0 pro praktické testování. Bez změn funkcí, dat, nastavení nebo protokolů.
+
+## 0.1.59 — CZ/EN uživatelská hlášení
+
+- Doplněny překlady stavů archivu, map, editoru tras, náhledů, exportu a popisku překryvu. Backend, archiv a formáty beze změny.
 
 ## 0.1.58 — rozdělení jízd a propojení FIT
 

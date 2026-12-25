@@ -1,3 +1,9 @@
+// Localize known API errors only; the server protocol and unknown diagnostic text remain intact.
+function linkError(error,t){
+  const messages={"Unknown primary":"Hlavní záznam nebyl nalezen.","Missing primary time":"Hlavní záznam nemá časové údaje.","Invalid or duplicate link":"Neplatné nebo duplicitní propojení.","No time overlap":"Záznamy se časově nepřekrývají.","Unknown position source":"Neznámý zdroj polohy.","Unknown parameter source":"Neznámý zdroj parametru."};
+  const raw=error?.message||String(error);
+  return t(messages[raw]||raw,raw);
+}
 /** Nastavení na serveru HA; klíče se neserializují do dashboardu ani do senzoru. */
 export const settingsRequest=(hass,action="get",data)=>hass.callWS({type:"wondershift_view/settings",action,...(data?{data}:{})});
 export function sourceURL(s){return String(s.url||"").replaceAll("{api_key}",encodeURIComponent(s.api_key||"")).replaceAll("{key}",encodeURIComponent(s.api_key||"")).replaceAll("{TileMatrix}","{z}").replaceAll("{TileCol}","{x}").replaceAll("{TileRow}","{y}");}
@@ -119,8 +125,8 @@ export function linksPanel(parent,hass,ride,rides,refresh,t){
         const sources=rows.filter(r=>r.check.checked).map(r=>({id:r.id,offset:Number(r.offset.value)}));
         const sourceValue=v=>v==="main"||sources.some(s=>s.id===v)?v:"auto";
         const links={...data.links};if(sources.length)links[ride.id]={sources,position:sourceValue(pos.value),parameters:Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,sourceValue(v.value)]))};else delete links[ride.id];
-        try{await settingsRequest(hass,"links",{links});status.textContent=t("Uloženo","Saved");refresh();}catch(e){status.textContent=e.message;}
+        try{await settingsRequest(hass,"links",{links});status.textContent=t("Uloženo","Saved");refresh();}catch(e){status.textContent=linkError(e,t);}
       };
-    }catch(e){content.textContent=e.message;loaded=false;}
+    }catch(e){content.textContent=linkError(e,t);loaded=false;}
   };
 }
