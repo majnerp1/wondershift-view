@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {openReplay} from "../custom_components/wondershift_view/frontend/replay3d.js";
-const labels=[],frames=new Map(),storage={},maps=[];
+const labels=[],scales=[],rects=[],frames=new Map(),storage={},maps=[];
 let rafId=0;
 class Element{
   constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent="";this.value="";this.checked=false;this.selectedIndex=0;this.clientWidth=1000;this.clientHeight=600;this.width=1000;this.height=600;}
@@ -10,7 +10,7 @@ class Element{
   setAttribute(k,v){this[k]=v;}
   querySelectorAll(selector){return walk(this).filter(x=>selector.startsWith(".")?x.className===selector.slice(1):false);}
   querySelector(selector){return walk(this).find(x=>selector==="button.ws-add"&&x.tag==="button"&&x.className==="ws-add");}
-  getContext(){return {save(){},restore(){},translate(){},scale(){},roundRect(){},closePath(){},clearRect(){},fillRect(){},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
+  getContext(){return {save(){},restore(){},translate(){},scale(x,y){scales.push([x,y]);},roundRect(){},closePath(){},clearRect(){},fillRect(...r){rects.push(r);},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
   captureStream(){return {getVideoTracks:()=>[{requestFrame(){}}],getTracks:()=>[{stop(){}}]};}
   click(){}
 }
@@ -50,6 +50,11 @@ decimals.value=2;decimals.onchange();
 assert.ok(labels.some(x=>x==="20.00 km/h"||x==="20,00 km/h"));
 assert.equal(JSON.parse(storage["wondershift-replay3d-v1"]).mini[0].decimals,2);
 assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
+const miniSize=byLabel("Size %");assert.equal(miniSize.min,3);
+miniSize.value=4;rects.length=0;miniSize.onchange();
+assert.equal(JSON.parse(storage["wondershift-replay3d-v1"]).mini[0].size,4);
+assert.ok(rects.some(([, ,w,h])=>w===40&&h<=24));
+miniSize.value=1;miniSize.onchange();assert.equal(miniSize.value,3);
 camera.value="film";camera.onchange();
 for(const label of ["Show highlights","Reveal route progressively","Overview at finish"]){const n=byLabel(label);n.checked=true;n.onchange();}
 const eventToggle=byLabel("ABS intervention");assert.ok(eventToggle);eventToggle.checked=true;eventToggle.onchange();
@@ -58,6 +63,11 @@ slider.value=50;slider.oninput();
 assert.ok(labels.includes("ABS"));
 assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,6);
 assert.ok(labels.includes("SPD")&&labels.includes("90.0"));
+// 36 CSS px i na širokém monitoru: původní vzorec zde dělal ~75 px.
+const stage=elements().find(x=>x.style.cssText?.includes("min-height:300px"));
+stage.clientWidth=1920;stage.clientHeight=900;scales.length=0;slider.oninput();
+assert.ok(scales.length>0&&scales.every(([x,y])=>x===1&&y===1));
+stage.clientWidth=1000;stage.clientHeight=600;
 slider.value=100;slider.oninput();
 assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
 assert.ok(labels.includes("ALT")&&labels.includes("200"));
@@ -76,10 +86,12 @@ console.log("PASS replay UI with DOM/map/recorder doubles: unchanged defaults, c
 
 // Google 3D double: moving marker independent of highlights/camera, stable instance,
 // route reveal, correct camera altitude and clean disappearance over missing GPS.
-class GoogleMapDouble extends Element{constructor(options){super("google-map");Object.assign(this,options);}}
+class GoogleMapDouble extends Element{constructor(options){super("google-map");Object.assign(this,options);this.handlers={};}
+ addEventListener(name,fn){this.handlers[name]=fn;}removeEventListener(name){delete this.handlers[name];}}
 class MarkerDouble extends Element{constructor(options){super("google-marker");Object.assign(this,options);}}
 class CustomMarkerDouble extends Element{constructor(options){super("google-custom-marker");Object.assign(this,options);}}
-class LineDouble extends Element{constructor(options){super("google-line");Object.assign(this,options);}}
+let modernPath=false;
+class LineDouble extends Element{constructor(options){super("google-line");Object.assign(this,options);if(modernPath)this.path=[];}}
 class PinDouble extends Element{constructor(options){super("google-pin");Object.assign(this,options);}}
 window.google={maps:{importLibrary:async name=>name==="marker"?{PinElement:PinDouble}:{Map3DElement:GoogleMapDouble,MarkerElement:CustomMarkerDouble,Marker3DElement:MarkerDouble,Polyline3DElement:LineDouble}}};
 const gOptions={...options,settings:{maps:[{name:"Google 3D",type:"google",api_key:"test-key"}]},samples:[samples[0],samples[1],samples[2],samples[8],samples[9],samples[10]].map((p,i)=>[...p,null,null,null,[null,i<3?1:2]])};
@@ -100,6 +112,12 @@ seek.value=15;seek.oninput();
 assert.equal(marker(),first);
 assert.ok(Math.abs(first.position.lng-14.015)<1e-8);
 assert.equal(g.center.altitude,115);
+const line=()=>g.children.find(n=>n instanceof LineDouble);
+assert.equal(line().drawsOccludedSegments,true);
+assert.equal(line().altitudeMode,"CLAMP_TO_GROUND");
+assert.ok(Math.abs(line().coordinates.at(-1).lng-first.position.lng)<1e-8);
+const oldLine=line();g.handlers["gmp-steadychange"]({isSteady:true});assert.equal(line(),oldLine);
+assert.equal(g.handlers["gmp-steadychange"],undefined);
 const savedCenter=g.center;
 byLabel("Follow").checked=false;byLabel("Follow").onchange();
 seek.value=20;seek.oninput();
@@ -107,5 +125,16 @@ assert.equal(g.center,savedCenter);
 assert.ok(Math.abs(marker().position.lng-14.02)<1e-8);
 seek.value=50;seek.oninput();assert.equal(marker(),undefined);
 seek.value=90;seek.oninput();assert.ok(marker());
+// Přepnout na MapLibre a zpět uprostřed jízdy: nový Google engine (path API)
+// obnoví přesný průběh a zachová oddělené GPS segmenty.
+source.value="0";await source.onchange();await new Promise(r=>setImmediate(r));
+modernPath=true;source.value="1";await source.onchange();
+const newMap=elements().find(x=>x instanceof GoogleMapDouble);
+const lines=()=>newMap.children.filter(n=>n instanceof LineDouble);
+assert.equal(lines().length,2);
+assert.ok(lines().every(n=>n.drawsOccludedSegments&&Array.isArray(n.path)&&!n.coordinates));
+assert.ok(Math.abs(lines().at(-1).path.at(-1).lng-14.09)<1e-8);
+seek.value=15;seek.oninput();assert.equal(lines().length,1);assert.ok(Math.abs(lines()[0].path.at(-1).lng-14.015)<1e-8);
+seek.value=50;seek.oninput();assert.equal(lines().length,1);assert.ok(Math.abs(lines()[0].path.at(-1).lng-14.02)<1e-8);
 gClose();assert.equal(parent.children.length,0);
-console.log("PASS Google 3D double: independent marker, seek, follow off, GPS gap, altitude, preset, export lock.");
+console.log("PASS Google 3D: both path APIs, occluded lines, switch maps mid-ride, seek, GPS gaps, camera and export lock.");

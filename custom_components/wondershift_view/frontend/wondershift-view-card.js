@@ -1,9 +1,10 @@
-import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.53";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.53";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.53";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.53";
-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.53";
-import { rideColor } from "./route-map.js?v=0.1.53";
+import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.55";
+import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.55";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.55";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.55";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.55";
+import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.55";
+import { rideColor } from "./route-map.js?v=0.1.55";
 
 const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
 
@@ -30,6 +31,10 @@ class WonderShiftViewCard extends HTMLElement {
         .rides button { text-align: left; }
         .rides button.edited-ride { background: color-mix(in srgb, #69aef2 17%, var(--card-background-color, white)); }
         .rides button.remainder-ride { background: color-mix(in srgb, #f8a552 21%, var(--card-background-color, white)); }
+        .parameter-group { min-width:0; margin:4px 0; border-bottom:1px solid var(--divider-color,#ddd); padding:3px 0; }
+        .parameter-group summary { font-weight:600; cursor:pointer; padding:4px 0; }
+        fieldset { min-width:0; max-width:100%; box-sizing:border-box; }
+        .parameter-group label { max-width:100%; overflow-wrap:anywhere; }
         fieldset label { display: inline-flex; align-items: center; margin: 4px 10px 4px 0; }
         canvas { width: 100%; height: 150px; display: block; }
       </style><ha-card><div class="brand"><strong>WonderShift View</strong></div><div class="body"></div></ha-card>`;
@@ -170,8 +175,8 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.1.53", import.meta.url).href,
-            options: {points: routePoints, labels: pointLabels, extremeMarkers, overview},
+            url: new URL("./route-point-tooltip.js?v=0.1.55", import.meta.url).href,
+            options: {points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
           tile_layer_url: base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
@@ -993,7 +998,7 @@ class WonderShiftViewCard extends HTMLElement {
     const samples = this.state.attributes.route_points || [];
     if(summary.has_timestamps && samples.some(p=>p[2])){
       const open=this.element(this.body,"button","3D Replay");
-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.53");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.55");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
     }
     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
@@ -1002,11 +1007,14 @@ class WonderShiftViewCard extends HTMLElement {
       if((speedMode.value==="both"&&!auto)||(speedMode.value==="auto"&&auto)||(["can","gps"].includes(speedMode.value)&&key.endsWith("_"+speedMode.value))) continue;
       const i=markers.findIndex(m=>m.properties.kind===key);if(i>=0)markers.splice(i,1);
     }
-    for (const {properties} of markers) {
-      const kind = properties.kind;
-      if (!selectedMarkers.has(kind)) {
-        selectedMarkers.set(kind, choice(mapControls, `map-${kind}`, properties.Název || kind,
-          ["start", "finish"].includes(kind), drawMap));
+    const markerChoices=[...new Map(markers.map(m=>[m.properties.kind,m.properties])).values()];
+    for(const group of groupedParameters(markerChoices,p=>p.kind,(a,b)=>this.t(a,b))){
+      const section=this.element(mapControls,"details");section.className="parameter-group";
+      section.open=["route","gps","moto"].includes(group.id);
+      this.element(section,"summary",group.label);
+      for(const properties of group.items){
+        const kind=properties.kind;
+        selectedMarkers.set(kind,choice(section,`map-${kind}`,properties.Název||kind,["start","finish"].includes(kind),drawMap));
       }
     }
     mapControls.hidden = selectedMarkers.size === 0;
@@ -1062,8 +1070,11 @@ class WonderShiftViewCard extends HTMLElement {
     let seek=()=>{};
     const chosenGraphs=()=>graphOptions.filter(([key])=>selectedGraphs.get(key)?.checked);
     const drawGraphs = () => {this.drawGraphs(graphPanel, speedSeries, summary,chosenGraphs(), t=>seek(t));this.replayRefresh?.();};
-    for (const [key, label] of graphOptions) {
-      if (speedSeries[key]?.length) selectedGraphs.set(key, choice(graphControls, `graph-${key}`, label, ["can","gps","speed_auto","rpm","height","elevation"].includes(key), drawGraphs));
+    for(const group of groupedParameters(graphOptions.filter(([key])=>speedSeries[key]?.length),p=>p[0],(a,b)=>this.t(a,b))){
+      const section=this.element(graphControls,"details");section.className="parameter-group";
+      section.open=["gps","moto"].includes(group.id);
+      this.element(section,"summary",group.label);
+      for(const [key,label] of group.items)selectedGraphs.set(key,choice(section,`graph-${key}`,label,["can","gps","speed_auto","rpm","height","elevation"].includes(key),drawGraphs));
     }
     graphDetails.hidden = selectedGraphs.size === 0;
     drawGraphs();
@@ -1088,7 +1099,7 @@ class WonderShiftViewCard extends HTMLElement {
       if (!series?.length) continue;
       const max = series.reduce((peak, point) => Math.max(peak, point[1]), -Infinity);
       const min = series.reduce((peak, point) => Math.min(peak, point[1]), Infinity);
-      this.element(panel, "strong", `${label} · max. ${this.display(unit === "km/h" ? Math.round(max) : max, unit)}`);
+      this.element(panel, "strong", `${label} · max. ${this.display(max, unit)}`);
       const duration = Math.max(1, summary.duration_s || 0, series.at(-1)[0]);
       const segments=[], gap=this.sampleGap(series);
       for(const point of series){
@@ -1124,10 +1135,18 @@ class WonderShiftViewCard extends HTMLElement {
     svg.setAttribute("aria-label", `${label} (${yUnit}), vodorovná osa ${xUnit}`);
     svg.style.cssText = "display:block;width:100%;height:190px;margin-bottom:12px";
     panel.append(svg);
+    const axis=niceAxis(low,high,{integer:["rpm","m","bpm","km/h","W","%"].includes(yUnit)&&high-low>=4});
+    low=axis.low;high=axis.high;
+    const timeAxis=niceAxis(0,end/xDivisor,{target:4,integer:end/xDivisor>=4});
+    const locale=this.t("cs-CZ","en-US");
+    const formatY=new Intl.NumberFormat(locale,{maximumFractionDigits:axis.digits});
+    const formatX=new Intl.NumberFormat(locale,{maximumFractionDigits:timeAxis.digits});
+    const maxLabel=Math.max(...axis.ticks.map(v=>(formatY.format(v)+" "+yUnit).length));
+    const left=Math.max(64,Math.min(190,maxLabel*7+10)),right=18;
     const plot = document.createElementNS(svg.namespaceURI, "svg");
-    plot.setAttribute("x", "64");
+    plot.setAttribute("x", String(left));
     plot.setAttribute("y", "12");
-    plot.style.width = "calc(100% - 82px)";
+    plot.style.width = `calc(100% - ${left+right}px)`;
     plot.setAttribute("height", "140");
     plot.setAttribute("viewBox", "0 0 1000 140");
     plot.setAttribute("preserveAspectRatio", "none");
@@ -1139,21 +1158,15 @@ class WonderShiftViewCard extends HTMLElement {
       parent.append(child);
       return child;
     };
-    const format = new Intl.NumberFormat("cs", {maximumFractionDigits: 2});
-    for (let tick = 0; tick <= 4; tick++) {
-      const fraction = tick / 4;
-      const y = 140 * fraction;
-      node(plot, "line", {x1: 0, x2: 1000, y1: y, y2: y,
-        stroke: "var(--divider-color, #c4c9cc)", "vector-effect": "non-scaling-stroke"});
-      node(svg, "text", {x: 59, y: y + 16, "text-anchor": "end", fill: "currentColor", "font-size": 11},
-        `${format.format(yUnit === "km/h" ? Math.round(high - fraction * (high - low)) : high - fraction * (high - low))} ${yUnit}`);
+    for (const value of axis.ticks) {
+      const y=140*(high-value)/(high-low);
+      node(plot,"line",{x1:0,x2:1000,y1:y,y2:y,stroke:"var(--divider-color, #c4c9cc)","vector-effect":"non-scaling-stroke"});
+      node(svg,"text",{x:left-5,y:y+16,"text-anchor":"end",fill:"currentColor","font-size":11},`${formatY.format(value)} ${yUnit}`);
     }
-    node(plot, "path", {d: "M0 0V140H1000", fill: "none", stroke: "currentColor",
-      "vector-effect": "non-scaling-stroke"});
-    for (const [x, anchor, value] of [[64, "start", 0], ["50%", "middle", end / 2], ["100%", "end", end]]) {
-      node(svg, "text", {x, y: 173, dx: anchor === "end" ? -18 : anchor === "middle" ? 23 : 0,
-        "text-anchor": anchor, fill: "currentColor", "font-size": 11},
-      `${format.format(value / xDivisor)} ${xUnit}`);
+    node(plot,"path",{d:"M0 0V140H1000",fill:"none",stroke:"currentColor","vector-effect":"non-scaling-stroke"});
+    for(const value of timeAxis.ticks.filter(v=>v>=0&&v<=end/xDivisor)){
+      const fraction=value*xDivisor/end;
+      node(svg,"text",{x:`${fraction*100}%`,y:173,dx:left*(1-fraction)-right*fraction,"text-anchor":fraction===0?"start":fraction>.85?"end":"middle",fill:"currentColor","font-size":11},`${formatX.format(value)} ${xUnit}`);
     }
     for (const segment of segments) {
       const vertices = segment.map(([x, y]) => [

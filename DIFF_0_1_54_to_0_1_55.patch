@@ -1,0 +1,367 @@
+diff -ruN WonderShift-View-v0.1.54/README.md WonderShift-View-v0.1.55/README.md
+--- WonderShift-View-v0.1.54/README.md	2026-12-25 17:47:38.539593979 +0100
++++ WonderShift-View-v0.1.55/README.md	2026-12-25 18:01:56.271401025 +0100
+@@ -1,9 +1,15 @@
+-# WonderShift View 0.1.54
++# WonderShift View 0.1.55
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.55 — 3D Replay: viditelnost trasy a rozměry
++
++- Google 3D: trasa zůstává na skutečných GPS souřadnicích a s kotvením k terénu, ale je povoleno vykreslení zakrytých úseků (mosty, 3D geometrie). Používá se aktuální vlastnost path s fallbackem na coordinates. Po prvním dokončení scény se trasa znovu obnoví a při pauze se aktualizuje do přesného času. Přepnutí podkladu zachová čas a dosavadní režim postupného kreslení, GPS mezery se nepřemosťují.
++- Mini: velikost 3–60 % šířky obrazu; menší minimální výška a písmo. Opravené zadané číslo se ihned zobrazí v poli, uložené konfigurace zůstávají.
++- MapLibre 3D: velikost kulaté značky 36 CSS px jako Google, odkazová čára 24 CSS px, nikoli větší dle rozměrů monitoru. Zachováno dřívější rozmístění a škálování plátna pro HiDPI/video. 2D mapa, JPG/PDF, kamera, data a exportní pravidla (Google export zakázán) beze změny.
++
+ ## 0.1.54 — odkazové čáry, čitelné stupnice a skupiny parametrů
+ 
+ - Značky 2D (Map Card / Leaflet), MapLibre 3D a JPG/PDF: výchozí odstup od bodu, odkazová čára v barvě značky a bod na trase. Kolize sousedních značek řeší vodorovný posun; při nedostatku místa také jinou řadou nebo stranou. 2D přepočítává rozmístění při zoomu, posunu a změně velikosti. Při přeplnění nelze zaručit všechny značky bez překrytí; tisk připojí legendu. Google 3D zůstává u dosavadního kotvení a nativního fallbacku API.
+diff -ruN WonderShift-View-v0.1.54/TEST_0_1_55.md WonderShift-View-v0.1.55/TEST_0_1_55.md
+--- WonderShift-View-v0.1.54/TEST_0_1_55.md	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.55/TEST_0_1_55.md	2026-12-25 18:01:56.281254315 +0100
+@@ -0,0 +1,12 @@
++# Ověření View 0.1.55
++
++Všech 9 JS testovacích souborů prošlo (Node 24).
++Rozšířený replay-ui.test.mjs:
++- Mini 4 % a ohraničení 3 %, menší rozměr plátna, zachování uložených voleb.
++- MapLibre značky mají na širokém monitoru stále 36 CSS px.
++- Google starší coordinates i novější path, drawsOccludedSegments, CLAMP_TO_GROUND,
++  první dokončení scény, výměna mapy uprostřed jízdy, přesný čas, GPS mezery.
++- Regrese kamery, značek, exportu a zákazu exportu Google.
++Testy používají DOM/API doubles; skutečný Google Maps a HA na zařízení uživatele
++nebyly spuštěny. Backend se nezměnil (kromě čísla verze manifestu); Python
++testy v této verzi nebyly znovu spouštěny. Viz výsledky 0.1.54.
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 17:45:13.764230481 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 18:00:49.899506842 +0100
+@@ -1,4 +1,4 @@
+-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.54";
++import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.55";
+ /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const wrap=v=>((v+180)%360+360)%360-180;
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 17:46:02.797946179 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 18:01:30.233816382 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters} from "./analysis-layout.js?v=0.1.54";
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.54";
+-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.54";
+-import {upgradedSportKey} from "./activity-labels.js?v=0.1.54";
++import {groupedParameters} from "./analysis-layout.js?v=0.1.55";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.55";
++import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.55";
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.55";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.54";
+-import {mapSources} from "./view-settings.js?v=0.1.54";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.55";
++import {mapSources} from "./view-settings.js?v=0.1.55";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+@@ -132,8 +132,8 @@
+       if(key.selectedIndex<0)key.value=keys[0]||"";
+       key.onchange=()=>{m.key=key.value;save();updateMini();draw();};
+       const mode=el(row,"select");for(const [v,l] of [["number",t("Číslo","Number")],["gauge",t("Budík","Gauge")],["bar",t("Sloupec","Bar")],["graph",t("Graf","Graph")]])el(mode,"option",l).value=v;mode.value=m.type;mode.onchange=()=>{m.type=mode.value;save();draw();};
+-      for(const [k,label,min,max] of [["x","X %",0,95],["y","Y %",0,90],["size",t("Velikost %","Size %"),8,60],["opacity",t("Krytí %","Opacity %"),0,100],["max","Max",1,100000]]){
+-        const inp=field(row,label,"number",m[k]);inp.min=min;inp.max=max;inp.style.width="5em";inp.onchange=()=>{m[k]=Math.max(min,Math.min(max,Number(inp.value)||min));save();draw();};
++      for(const [k,label,min,max] of [["x","X %",0,95],["y","Y %",0,90],["size",t("Velikost %","Size %"),3,60],["opacity",t("Krytí %","Opacity %"),0,100],["max","Max",1,100000]]){
++        const inp=field(row,label,"number",m[k]);inp.min=min;inp.max=max;inp.style.width="5em";inp.onchange=()=>{m[k]=Math.max(min,Math.min(max,Number(inp.value)||min));inp.value=m[k];save();draw();};
+       }
+       const decimals=field(row,t("Desetinná místa","Decimals"),"number",decimalCount(m));
+       decimals.min=0;decimals.max=3;decimals.step=1;decimals.style.width="4em";
+@@ -159,19 +159,29 @@
+     const dx=Math.max(.00002,(east-west)/360),dy=Math.max(.00002,(merc(north)-merc(south))/(2*Math.PI));
+     return {center:[(west+east)/2,(south+north)/2],zoom:Math.min(17,Math.max(1,Math.log2(Math.min((stage.clientWidth||640)*.60/dx,(stage.clientHeight||360)*.55/dy)/512)))};
+   }
++  // Aktualizujeme podle času záznamu, ne kamery. Novější Google používá path,
++  // starší vydání coordinates. Čára zůstane vidět i za 3D geometrií mapy.
+   function updateRoute(){
+-    const stamp=reveal.checked?(at>=duration?"end":Math.floor(at/Math.max(.15,+rate.value*.18))):"full";
+-    if(!loaded||stamp===routeStamp)return;routeStamp=stamp;
++    const stamp=!reveal.checked?"full":at>=duration?"end":!playing?"paused:"+at:Math.floor(at/Math.max(.15,+rate.value*.18));
++    if(!loaded||stamp===routeStamp)return;
+     const lines=reveal.checked?partialRoute(segments,at):fullLines;
+-    if(map&&loaded)map.getSource("route")?.setData(geoLines(lines));
+-    if(googleMap&&googleApi){
++    if(map){
++      const route=map.getSource("route");if(!route)return;
++      route.setData(geoLines(lines));
++    }else if(googleMap&&googleApi){
+       while(googleLines.length>lines.length)googleLines.pop().remove();
+       lines.forEach((coords,i)=>{
+         const positions=coords.map(([lng,lat])=>({lat,lng}));
+-        if(googleLines[i])googleLines[i].coordinates=positions;
+-        else{const line=new googleApi.Polyline3DElement({coordinates:positions,strokeColor:"#00c9ff",strokeWidth:5,altitudeMode:"CLAMP_TO_GROUND"});googleMap.append(line);googleLines.push(line);}
++        let line=googleLines[i];
++        if(!line){
++          line=new googleApi.Polyline3DElement({strokeColor:"#00c9ff",strokeWidth:5,altitudeMode:"CLAMP_TO_GROUND",drawsOccludedSegments:true});
++          // Nastavit geometrii před připojením elementu do mapy.
++          if("path" in line)line.path=positions;else line.coordinates=positions;
++          googleMap.append(line);googleLines.push(line);
++        }else if("path" in line)line.path=positions;else line.coordinates=positions;
+       });
+-    }
++    }else return;
++    routeStamp=stamp;
+   }
+   function updateGooglePosition(p){
+     if(!googleMap||!googleApi)return;
+@@ -230,21 +240,24 @@
+     const sw=stage.clientWidth||1,sh=stage.clientHeight||1;
+     const sx=crop?crop.scale:w/sw,sy=crop?crop.scale:h/sh;
+     const x0=crop?crop.x:0,y0=crop?crop.y:0;
+-    const font=Math.max(11,w*.015);
++    // Google SVG má 36 CSS px; MapLibre stejně, nezávisle na velikosti monitoru.
++    // Poměr plátna/CSS zachová rozměry i na HiDPI a při video exportu.
++    const scale=crop?crop.scale:Math.min(sx,sy);
++    const font=11*scale;
+     ctx.font="bold "+font+"px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+     const items=activeMarks().map(m=>{
+       const p=map.project(m.coord),x=p.x*sx-x0,y=p.y*sy-y0;
+       const label=labelMark(m),style=badgeStyle(m),value=badgeValue(m);
+-      const size=Math.max(36,Math.min(w*.09,Math.max(font*2.7,h*.08)));
+-      return {m,x,y,label,style,value,size,w:style?size:Math.min(w-8,ctx.measureText(label).width+18),h:style?badgeHeight(value)*size/markerSize:font*1.9};
++      const size=markerSize*scale;
++      return {m,x,y,label,style,value,size,w:style?size:Math.min(w-8,ctx.measureText(label).width+18*scale),h:style?badgeHeight(value)*size/markerSize:font*1.9};
+     });
+-    const placements=placeCallouts(items,w,h,{gap:Math.max(22,Math.min(40,h*.06)),clearance:6});
++    const placements=placeCallouts(items,w,h,{gap:24*scale,clearance:5*scale,padding:3*scale});
+     items.forEach((item,i)=>{
+       const placed=placements[i];if(!placed)return;
+       const {m,label,style,value,size,w:bw,h:bh}=item,{cx,top}=placed;
+-      paintCallout(ctx,placed,markColor(m),Math.max(1.5,w*.0017));
++      paintCallout(ctx,placed,markColor(m),1.5*scale);
+       if(style){paintExtreme(ctx,cx,top+size/2,style,size,value);}
+-      else{ctx.fillStyle="#fffffff5";ctx.strokeStyle=markColor(m);ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);ctx.fillStyle=markColor(m);ctx.fillText(label,cx,top+bh/2,bw-10);}
++      else{ctx.fillStyle="#fffffff5";ctx.strokeStyle=markColor(m);ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);ctx.fillStyle=markColor(m);ctx.fillText(label,cx,top+bh/2,bw-10*scale);}
+     });
+     ctx.textBaseline="alphabetic";
+   }
+@@ -252,15 +265,15 @@
+     ctx.clearRect(0,0,w,h);
+     if(showHighlights.checked)drawMarks(ctx,w,h,crop);
+     if(showMini.checked)for(const m of mini){
+-      const size=w*m.size/100,x=Math.min(w-size,w*m.x/100),height=Math.max(42,size*.58),y=Math.min(h-height,h*m.y/100),v=sample(series[m.key],at);
++      const size=w*m.size/100,x=Math.min(w-size,w*m.x/100),pixelScale=crop?crop.scale:Math.min(w/(stage.clientWidth||1),h/(stage.clientHeight||1)),height=Math.max(20*pixelScale,size*.58),y=Math.min(h-height,h*m.y/100),v=sample(series[m.key],at);
+       ctx.fillStyle="rgba(15,27,34,"+m.opacity/100+")";ctx.fillRect(x,y,size,height);
+-      ctx.textAlign="center";ctx.font=Math.max(10,size*.09)+"px sans-serif";ctx.fillStyle="#e0eef4";ctx.fillText(names(m.key).slice(0,42),x+size/2,y+size*.12,size*.94);
++      ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.font=Math.max(6*pixelScale,size*.09)+"px sans-serif";ctx.fillStyle="#e0eef4";ctx.fillText(names(m.key).slice(0,42),x+size/2,y+height*.30,size*.94);
+       ctx.fillStyle="#82d8f4";ctx.strokeStyle="#82d8f4";ctx.lineWidth=Math.max(2,size*.025);
+       const f=v==null?0:Math.min(1,Math.max(0,v/(m.max||1)));
+       if(m.type==="bar"){ctx.fillStyle="#294454";ctx.fillRect(x+size*.08,y+height*.35,size*.84,height*.18);ctx.fillStyle="#82d8f4";ctx.fillRect(x+size*.08,y+height*.35,size*.84*f,height*.18);}
+       if(m.type==="gauge"){ctx.beginPath();ctx.arc(x+size/2,y+height*.73,size*.31,Math.PI,2*Math.PI);ctx.strokeStyle="#294454";ctx.stroke();ctx.beginPath();ctx.arc(x+size/2,y+height*.73,size*.31,Math.PI,Math.PI*(1+f));ctx.strokeStyle="#82d8f4";ctx.stroke();}
+       if(m.type==="graph"){const all=series[m.key]||[];let lo=0,hi=all.length;while(lo<hi){const mid=(lo+hi)>>1;if(all[mid][0]<at-60)lo=mid+1;else hi=mid;}const dat=[];for(let i=lo;i<all.length&&all[i][0]<=at;i++)dat.push(all[i]);ctx.beginPath();dat.forEach(([tt,vv],i)=>{const xx=x+size*.06+(tt-at+60)/60*size*.88,yy=y+height*.61-Math.max(0,Math.min(1,vv/m.max))*height*.31;i?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy);});ctx.stroke();}
+-      ctx.fillStyle="#82d8f4";ctx.font="bold "+Math.max(12,size*(m.type==="number"?.24:.12))+"px sans-serif";
++      ctx.fillStyle="#82d8f4";ctx.font="bold "+Math.max(8*pixelScale,size*(m.type==="number"?.24:.12))+"px sans-serif";
+       ctx.fillText(v==null?"—":fixedFormats[decimalCount(m)].format(v)+" "+unit(m.key),x+size/2,y+height*(m.type==="number"?.72:.90),size*.92);
+     }
+     const p=timePosition(points,at);if(!p){ctx.fillStyle="#000b";ctx.fillRect(0,h/2-18,w,36);ctx.textAlign="center";ctx.font="16px sans-serif";ctx.fillStyle="white";ctx.fillText(t("Bez platné polohy","No valid position"),w/2,h/2+5);}
+@@ -324,7 +337,12 @@
+       const p=timePosition(points,at)||points[0]?.slice(1,3);if(!p)throw Error(t("Chybí časovaná poloha","No timed position"));
+       if(source.type==="google"){
+         const api=await google(source.api_key);if(disposed||token!==generation)return;
+-        googleApi=api;const elevation=cameraElevation(series.height||series.elevation,at);googleMap=new api.Map3DElement({center:{lat:p[1],lng:p[0],...(elevation==null?{}:{altitude:elevation})},range:40000000/2**(+zoom.value),tilt:+tilt.value,mode:"HYBRID"});googleMap.style.cssText="width:100%;height:100%";host.append(googleMap);
++        googleApi=api;const elevation=cameraElevation(series.height||series.elevation,at);googleMap=new api.Map3DElement({center:{lat:p[1],lng:p[0],...(elevation==null?{}:{altitude:elevation})},range:40000000/2**(+zoom.value),tilt:+tilt.value,mode:"HYBRID"});googleMap.style.cssText="width:100%;height:100%";
++        // Po prvním dokončení scény vynutit obnovení geometrie (též při výměně podkladu).
++        const currentMap=googleMap;
++        const ready=event=>{if(!event.isSteady||disposed||token!==generation||googleMap!==currentMap)return;
++          currentMap.removeEventListener("gmp-steadychange",ready);routeStamp=null;updateRoute();};
++        currentMap.addEventListener?.("gmp-steadychange",ready);host.append(googleMap);
+         loaded=true;credit.textContent="";draw();status.textContent=t("Export u Google není povolen.","Google export is disabled.");return;
+       }
+       const lib=await libre();if(disposed||token!==generation)return;
+@@ -361,7 +379,7 @@
+       recording={canvas:c,layer,recorder,stream,end:b,fps:+fps.value};at=a;routeStamp=null;resetCamera();draw();map.redraw();paintRecording(recording);recorder.start(250);playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");selector.disabled=true;quality.disabled=true;slider.disabled=true;status.textContent=t("Nahrávám v čase přehrávání…","Recording at playback speed…");
+     }catch(e){status.textContent=String(e.message||e);}
+   };
+-  play.onclick=()=>{playing=!playing;if(playing&&at>=duration){at=0;resetCamera();}last=performance.now();play.textContent=playing?t("Pauza","Pause"):t("Přehrát","Play");};
++  play.onclick=()=>{playing=!playing;if(playing&&at>=duration){at=0;resetCamera();}last=performance.now();play.textContent=playing?t("Pauza","Pause"):t("Přehrát","Play");if(!playing)draw();};
+   slider.oninput=()=>{playing=false;routeStamp=null;resetCamera();at=+slider.value;play.textContent=t("Přehrát","Play");draw();};
+   selector.onchange=load;quality.onchange=load;
+   camera.onchange=()=>{follow.checked=true;resetCamera();save();draw();};
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/ride-export.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/ride-export.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 17:47:38.535847187 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 18:00:49.899357316 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.54";
+-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.54";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.55";
++import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.55";
+ export function download(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const link = document.createElement("a");
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-map.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-map.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 17:45:13.762289062 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 18:00:49.895807393 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.54";
++import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.55";
+ // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
+ export function rideColor(id) {
+   let hash = 0;
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-point-tooltip.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-point-tooltip.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 17:46:02.792778724 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 18:00:49.895671300 +0100
+@@ -1,5 +1,5 @@
+-import {placeCallouts} from "./marker-layout.js?v=0.1.54";
+-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.54";
++import {placeCallouts} from "./marker-layout.js?v=0.1.55";
++import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.55";
+ function nearLine(points, cursor) {
+   for (let index = 0; index < points.length; index++) {
+     const start = points[Math.max(0, index - 1)];
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 17:45:13.765250139 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 18:00:49.899615846 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.54";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.55";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 17:47:38.539216861 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 18:00:49.898725804 +0100
+@@ -1,10 +1,10 @@
+-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.54";
+-import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.54";
+-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.54";
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.54";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.54";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.54";
+-import { rideColor } from "./route-map.js?v=0.1.54";
++import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.55";
++import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.55";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.55";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.55";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.55";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.55";
++import { rideColor } from "./route-map.js?v=0.1.55";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -175,7 +175,7 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.54", import.meta.url).href,
++            url: new URL("./route-point-tooltip.js?v=0.1.55", import.meta.url).href,
+             options: {points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+@@ -998,7 +998,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.54");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.55");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+diff -ruN WonderShift-View-v0.1.54/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.55/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.54/custom_components/wondershift_view/manifest.json	2026-12-25 17:45:13.767069523 +0100
++++ WonderShift-View-v0.1.55/custom_components/wondershift_view/manifest.json	2026-12-25 18:00:49.899847295 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.54",
++  "version": "0.1.55",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN WonderShift-View-v0.1.54/tests/replay-ui.test.mjs WonderShift-View-v0.1.55/tests/replay-ui.test.mjs
+--- WonderShift-View-v0.1.54/tests/replay-ui.test.mjs	2026-12-25 08:47:54.962905602 +0100
++++ WonderShift-View-v0.1.55/tests/replay-ui.test.mjs	2026-12-25 18:01:30.234752683 +0100
+@@ -1,6 +1,6 @@
+ import assert from "node:assert/strict";
+ import {openReplay} from "../custom_components/wondershift_view/frontend/replay3d.js";
+-const labels=[],frames=new Map(),storage={},maps=[];
++const labels=[],scales=[],rects=[],frames=new Map(),storage={},maps=[];
+ let rafId=0;
+ class Element{
+   constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent="";this.value="";this.checked=false;this.selectedIndex=0;this.clientWidth=1000;this.clientHeight=600;this.width=1000;this.height=600;}
+@@ -10,7 +10,7 @@
+   setAttribute(k,v){this[k]=v;}
+   querySelectorAll(selector){return walk(this).filter(x=>selector.startsWith(".")?x.className===selector.slice(1):false);}
+   querySelector(selector){return walk(this).find(x=>selector==="button.ws-add"&&x.tag==="button"&&x.className==="ws-add");}
+-  getContext(){return {save(){},restore(){},translate(){},scale(){},roundRect(){},closePath(){},clearRect(){},fillRect(){},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
++  getContext(){return {save(){},restore(){},translate(){},scale(x,y){scales.push([x,y]);},roundRect(){},closePath(){},clearRect(){},fillRect(...r){rects.push(r);},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
+   captureStream(){return {getVideoTracks:()=>[{requestFrame(){}}],getTracks:()=>[{stop(){}}]};}
+   click(){}
+ }
+@@ -50,6 +50,11 @@
+ assert.ok(labels.some(x=>x==="20.00 km/h"||x==="20,00 km/h"));
+ assert.equal(JSON.parse(storage["wondershift-replay3d-v1"]).mini[0].decimals,2);
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
++const miniSize=byLabel("Size %");assert.equal(miniSize.min,3);
++miniSize.value=4;rects.length=0;miniSize.onchange();
++assert.equal(JSON.parse(storage["wondershift-replay3d-v1"]).mini[0].size,4);
++assert.ok(rects.some(([, ,w,h])=>w===40&&h<=24));
++miniSize.value=1;miniSize.onchange();assert.equal(miniSize.value,3);
+ camera.value="film";camera.onchange();
+ for(const label of ["Show highlights","Reveal route progressively","Overview at finish"]){const n=byLabel(label);n.checked=true;n.onchange();}
+ const eventToggle=byLabel("ABS intervention");assert.ok(eventToggle);eventToggle.checked=true;eventToggle.onchange();
+@@ -58,6 +63,11 @@
+ assert.ok(labels.includes("ABS"));
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,6);
+ assert.ok(labels.includes("SPD")&&labels.includes("90.0"));
++// 36 CSS px i na širokém monitoru: původní vzorec zde dělal ~75 px.
++const stage=elements().find(x=>x.style.cssText?.includes("min-height:300px"));
++stage.clientWidth=1920;stage.clientHeight=900;scales.length=0;slider.oninput();
++assert.ok(scales.length>0&&scales.every(([x,y])=>x===1&&y===1));
++stage.clientWidth=1000;stage.clientHeight=600;
+ slider.value=100;slider.oninput();
+ assert.equal(maps[0].sources.route.data.features[0].geometry.coordinates.length,11);
+ assert.ok(labels.includes("ALT")&&labels.includes("200"));
+@@ -76,10 +86,12 @@
+ 
+ // Google 3D double: moving marker independent of highlights/camera, stable instance,
+ // route reveal, correct camera altitude and clean disappearance over missing GPS.
+-class GoogleMapDouble extends Element{constructor(options){super("google-map");Object.assign(this,options);}}
++class GoogleMapDouble extends Element{constructor(options){super("google-map");Object.assign(this,options);this.handlers={};}
++ addEventListener(name,fn){this.handlers[name]=fn;}removeEventListener(name){delete this.handlers[name];}}
+ class MarkerDouble extends Element{constructor(options){super("google-marker");Object.assign(this,options);}}
+ class CustomMarkerDouble extends Element{constructor(options){super("google-custom-marker");Object.assign(this,options);}}
+-class LineDouble extends Element{constructor(options){super("google-line");Object.assign(this,options);}}
++let modernPath=false;
++class LineDouble extends Element{constructor(options){super("google-line");Object.assign(this,options);if(modernPath)this.path=[];}}
+ class PinDouble extends Element{constructor(options){super("google-pin");Object.assign(this,options);}}
+ window.google={maps:{importLibrary:async name=>name==="marker"?{PinElement:PinDouble}:{Map3DElement:GoogleMapDouble,MarkerElement:CustomMarkerDouble,Marker3DElement:MarkerDouble,Polyline3DElement:LineDouble}}};
+ const gOptions={...options,settings:{maps:[{name:"Google 3D",type:"google",api_key:"test-key"}]},samples:[samples[0],samples[1],samples[2],samples[8],samples[9],samples[10]].map((p,i)=>[...p,null,null,null,[null,i<3?1:2]])};
+@@ -100,6 +112,12 @@
+ assert.equal(marker(),first);
+ assert.ok(Math.abs(first.position.lng-14.015)<1e-8);
+ assert.equal(g.center.altitude,115);
++const line=()=>g.children.find(n=>n instanceof LineDouble);
++assert.equal(line().drawsOccludedSegments,true);
++assert.equal(line().altitudeMode,"CLAMP_TO_GROUND");
++assert.ok(Math.abs(line().coordinates.at(-1).lng-first.position.lng)<1e-8);
++const oldLine=line();g.handlers["gmp-steadychange"]({isSteady:true});assert.equal(line(),oldLine);
++assert.equal(g.handlers["gmp-steadychange"],undefined);
+ const savedCenter=g.center;
+ byLabel("Follow").checked=false;byLabel("Follow").onchange();
+ seek.value=20;seek.oninput();
+@@ -107,5 +125,16 @@
+ assert.ok(Math.abs(marker().position.lng-14.02)<1e-8);
+ seek.value=50;seek.oninput();assert.equal(marker(),undefined);
+ seek.value=90;seek.oninput();assert.ok(marker());
++// Přepnout na MapLibre a zpět uprostřed jízdy: nový Google engine (path API)
++// obnoví přesný průběh a zachová oddělené GPS segmenty.
++source.value="0";await source.onchange();await new Promise(r=>setImmediate(r));
++modernPath=true;source.value="1";await source.onchange();
++const newMap=elements().find(x=>x instanceof GoogleMapDouble);
++const lines=()=>newMap.children.filter(n=>n instanceof LineDouble);
++assert.equal(lines().length,2);
++assert.ok(lines().every(n=>n.drawsOccludedSegments&&Array.isArray(n.path)&&!n.coordinates));
++assert.ok(Math.abs(lines().at(-1).path.at(-1).lng-14.09)<1e-8);
++seek.value=15;seek.oninput();assert.equal(lines().length,1);assert.ok(Math.abs(lines()[0].path.at(-1).lng-14.015)<1e-8);
++seek.value=50;seek.oninput();assert.equal(lines().length,1);assert.ok(Math.abs(lines()[0].path.at(-1).lng-14.02)<1e-8);
+ gClose();assert.equal(parent.children.length,0);
+-console.log("PASS Google 3D double: independent marker, seek, follow off, GPS gap, altitude, preset, export lock.");
++console.log("PASS Google 3D: both path APIs, occluded lines, switch maps mid-ride, seek, GPS gaps, camera and export lock.");

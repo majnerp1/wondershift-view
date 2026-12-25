@@ -1,4 +1,5 @@
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.53";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.55";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.55";
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -166,22 +167,25 @@ export async function exportMapImage(map, tracks, markers, summary, print, useLi
     context.strokeStyle = print && !print.useTrackColors ? "#d82129" : color;
     context.stroke();
   }
-  const occupied=[];let needsLegend=false;
+  let needsLegend=false;
+  const custom=markers.filter(m=>extremeStyle(m.properties.kind)),size=print?44:36;
+  const customItems=custom.map(m=>({...point(m.geometry.coordinates),w:size,h:badgeHeight(markerValue(m.properties))*size/markerSize}));
+  const blocked=markers.filter(m=>!extremeStyle(m.properties.kind)).map(m=>{const {x,y}=point(m.geometry.coordinates);return {x:x-14,y:y-14,w:28,h:28};});
+  if(!print&&summary.length){
+    context.font="bold 13px sans-serif";
+    blocked.push({x:8,y:8,w:Math.min(width-16,Math.max(...summary.map(line=>context.measureText(line).width))+20),h:summary.length*18+10});
+  }
+  const placements=placeCallouts(customItems,width,height-35,{gap:22,padding:3,blocked});
+  let customIndex=0;
   for (const {geometry, properties} of markers) {
     const {x, y} = point(geometry.coordinates);
     const kind = properties.kind;
     const style=extremeStyle(kind);
     if(style){
-      const size=print?44:36,value=markerValue(properties),bh=badgeHeight(value)*size/markerSize;
-      const candidates=[[0,0]];
-      for(let ring=1;ring<=8;ring++)for(const [dx,dy] of [[1,0],[-1,0],[0,-1],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]])candidates.push([dx*ring*(size+4),dy*ring*(bh+4)]);
-      const fits=(r)=>r.x>=2&&r.y>=2&&r.x+r.w<=width-2&&r.y+r.h<=height-36&&!occupied.some(o=>r.x<o.x+o.w&&r.x+r.w>o.x&&r.y<o.y+o.h&&r.y+r.h>o.y);
-      let bx=x,by=y,placed=false;
-      for(const [dx,dy] of candidates){const r={x:x+dx-size/2,y:y+dy-size/2,w:size,h:bh};if(fits(r)){bx=x+dx;by=y+dy;placed=true;break;}}
-      if(!placed)needsLegend=true;
-      occupied.push({x:bx-size/2,y:by-size/2,w:size,h:bh});
-      if(bx!==x||by!==y){context.strokeStyle=style.color;context.lineWidth=1.2;context.beginPath();context.moveTo(x,y);context.lineTo(bx,by);context.stroke();}
-      paintExtreme(context,bx,by,style,size,value);continue;
+      const placed=placements[customIndex++];
+      if(!placed){needsLegend=true;context.fillStyle=style.color;context.beginPath();context.arc(x,y,2.5,0,Math.PI*2);context.fill();continue;}
+      paintCallout(context,placed,style.color,1.5);
+      paintExtreme(context,placed.cx,placed.top+size/2,style,size,markerValue(properties));continue;
     }
     const min = kind.startsWith("min_");
     const color = kind === "start" ? "#15803d" : kind === "finish" ? "#b91c1c" :

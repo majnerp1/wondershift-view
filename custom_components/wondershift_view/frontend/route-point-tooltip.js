@@ -1,4 +1,5 @@
-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.53";
+import {placeCallouts} from "./marker-layout.js?v=0.1.55";
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.55";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];
@@ -20,6 +21,7 @@ export default function (L, Plugin) {
       super(map, name, options);
       this.points = options.points || [];
       this.extremeMarkers = options.extremeMarkers || [];
+      this.markerAnchors=options.anchors||[];
       this.extremeLayers=[];
       this.labels = options.labels || [];
       this.overview = options.overview || [];
@@ -37,27 +39,40 @@ export default function (L, Plugin) {
         bubbles: true, composed: true, detail: this.map,
       }));
       this.tooltip = L.tooltip({direction: "top", offset: [0, -8]});
-      // Přesně shodné souřadnice: sousední odznaky ve stejném kotvení,
-      // tooltip každého stále patří jeho vlastní veličině.
-      const groups=new Map();
-      for(const item of this.extremeMarkers){
-        const key=item.lat+":"+item.lon;
-        if(!groups.has(key))groups.set(key,[]);
-        groups.get(key).push(item);
-      }
-      for(const items of groups.values())items.forEach((item,index)=>{
-        const shift=(index-(items.length-1)/2)*(markerSize+2);
-        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,badgeHeight(item.value)],iconAnchor:[markerSize/2-shift,markerSize/2]});
-        const label=document.createElement("div");label.textContent=item.label;
-        const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(this.map);
-        marker.bindTooltip(label,{direction:"top",offset:[shift,-8]});
-        marker.on("click",()=>marker.openTooltip());
-        this.extremeLayers.push(marker);
-      });
+      this.layoutExtremes();
+      this.map.on("zoomend moveend resize", this.layoutExtremes, this);
       this.map.eachLayer(this.bindLabel, this);
       this.map.on("layeradd", this.onLayerAdded, this);
       this.map.on("mousemove click", this.showPoint, this);
       this.map.on("mouseout movestart zoomstart", this.hidePoint, this);
+    }
+
+    /** Odkazová čára končí na původní GPS pozici; posouvá se jen ikona. */
+    layoutExtremes() {
+      this.extremeLayers.forEach(layer=>layer.remove());this.extremeLayers=[];
+      if(!this.extremeMarkers.length)return;
+      const map=this.map, size=map.getSize();
+      const anchors=this.extremeMarkers.map(item=>map.latLngToContainerPoint([item.lat,item.lon]));
+      const blocked=this.markerAnchors.map(([lon,lat])=>{
+        const p=map.latLngToContainerPoint([lat,lon]);return {x:p.x-16,y:p.y-16,w:32,h:32};
+      });
+      const placements=placeCallouts(this.extremeMarkers.map((item,i)=>({...anchors[i],w:markerSize,h:badgeHeight(item.value)})),size.x,size.y,{blocked});
+      this.extremeMarkers.forEach((item,index)=>{
+        const p=anchors[index],place=placements[index];
+        if(p.x<0||p.y<0||p.x>size.x||p.y>size.y)return;
+        // Při skutečně přeplněné mapě zůstane značka dostupná alespoň bez kolizního posunu.
+        const h=badgeHeight(item.value),cx=place?.cx??p.x,top=place?.top??p.y-h-22;
+        const edge=place?.edge??top+h;
+        const points=place?.points??[[p.x,p.y],[p.x,edge],[cx,edge]];
+        const line=L.polyline(points.map(([x,y])=>map.containerPointToLatLng([x,y])),{color:item.style.color,weight:1.5,interactive:false}).addTo(map);
+        const dot=L.circleMarker([item.lat,item.lon],{radius:2.5,color:item.style.color,fillColor:item.style.color,weight:1,fillOpacity:1,interactive:false}).addTo(map);
+        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,h],iconAnchor:[markerSize/2+p.x-cx,p.y-top]});
+        const label=document.createElement("div");label.textContent=item.label;
+        const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(map);
+        marker.bindTooltip(label,{direction:"top",offset:[cx-p.x,top-p.y]});
+        marker.on("click",()=>marker.openTooltip());
+        this.extremeLayers.push(line,dot,marker);
+      });
     }
 
     onLayerAdded(event) {
@@ -152,6 +167,7 @@ export default function (L, Plugin) {
       this.map.getContainer().removeEventListener("wondershift-replay-position",this.replayPosition);
       this.replayMarker?.remove();
       this.extremeLayers.forEach(layer=>layer.remove());this.extremeLayers=[];
+      this.map.off("zoomend moveend resize", this.layoutExtremes, this);
       this.map.off("layeradd", this.onLayerAdded, this);
       this.map.off("mousemove click", this.showPoint, this);
       this.map.off("mouseout movestart zoomstart", this.hidePoint, this);

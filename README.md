@@ -1,8 +1,20 @@
-# WonderShift View 0.1.53
+# WonderShift View 0.1.55
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## 0.1.55 — 3D Replay: viditelnost trasy a rozměry
+
+- Google 3D: trasa zůstává na skutečných GPS souřadnicích a s kotvením k terénu, ale je povoleno vykreslení zakrytých úseků (mosty, 3D geometrie). Používá se aktuální vlastnost path s fallbackem na coordinates. Po prvním dokončení scény se trasa znovu obnoví a při pauze se aktualizuje do přesného času. Přepnutí podkladu zachová čas a dosavadní režim postupného kreslení, GPS mezery se nepřemosťují.
+- Mini: velikost 3–60 % šířky obrazu; menší minimální výška a písmo. Opravené zadané číslo se ihned zobrazí v poli, uložené konfigurace zůstávají.
+- MapLibre 3D: velikost kulaté značky 36 CSS px jako Google, odkazová čára 24 CSS px, nikoli větší dle rozměrů monitoru. Zachováno dřívější rozmístění a škálování plátna pro HiDPI/video. 2D mapa, JPG/PDF, kamera, data a exportní pravidla (Google export zakázán) beze změny.
+
+## 0.1.54 — odkazové čáry, čitelné stupnice a skupiny parametrů
+
+- Značky 2D (Map Card / Leaflet), MapLibre 3D a JPG/PDF: výchozí odstup od bodu, odkazová čára v barvě značky a bod na trase. Kolize sousedních značek řeší vodorovný posun; při nedostatku místa také jinou řadou nebo stranou. 2D přepočítává rozmístění při zoomu, posunu a změně velikosti. Při přeplnění nelze zaručit všechny značky bez překrytí; tisk připojí legendu. Google 3D zůstává u dosavadního kotvení a nativního fallbacku API.
+- Grafy: přirozené zaokrouhlené dílky, jednotky a rezerva pro delší popisky. Zachována časová vazba Replay a číselné hodnoty záznamu. Desetinné dílky tam, kde je vyžaduje rozsah.
+- Výběr značek a grafů seskupen podle zdroje, prázdné skupiny vynechány. Mini 3D používá skupiny v nabídce, značky 3D v rozbalovacích sekcích. Zachovány klíče a uložený výběr. Pouze frontend; žádná změna záznamů, archivů, MQTT, databáze ani párování FIT.
 
 ## 0.1.53 — hodnoty na značkách a při tisku
 

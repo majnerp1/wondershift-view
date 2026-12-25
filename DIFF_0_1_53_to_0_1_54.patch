@@ -1,0 +1,611 @@
+diff -ruN WonderShift-View-v0.1.53/README.md WonderShift-View-v0.1.54/README.md
+--- WonderShift-View-v0.1.53/README.md	2026-12-25 08:47:03.060179664 +0100
++++ WonderShift-View-v0.1.54/README.md	2026-12-25 17:47:38.539593979 +0100
+@@ -1,9 +1,15 @@
+-# WonderShift View 0.1.53
++# WonderShift View 0.1.54
+ 
+ WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
+ 
+ Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+ 
++## 0.1.54 — odkazové čáry, čitelné stupnice a skupiny parametrů
++
++- Značky 2D (Map Card / Leaflet), MapLibre 3D a JPG/PDF: výchozí odstup od bodu, odkazová čára v barvě značky a bod na trase. Kolize sousedních značek řeší vodorovný posun; při nedostatku místa také jinou řadou nebo stranou. 2D přepočítává rozmístění při zoomu, posunu a změně velikosti. Při přeplnění nelze zaručit všechny značky bez překrytí; tisk připojí legendu. Google 3D zůstává u dosavadního kotvení a nativního fallbacku API.
++- Grafy: přirozené zaokrouhlené dílky, jednotky a rezerva pro delší popisky. Zachována časová vazba Replay a číselné hodnoty záznamu. Desetinné dílky tam, kde je vyžaduje rozsah.
++- Výběr značek a grafů seskupen podle zdroje, prázdné skupiny vynechány. Mini 3D používá skupiny v nabídce, značky 3D v rozbalovacích sekcích. Zachovány klíče a uložený výběr. Pouze frontend; žádná změna záznamů, archivů, MQTT, databáze ani párování FIT.
++
+ ## 0.1.53 — hodnoty na značkách a při tisku
+ 
+ - Vystředěné zkratky ve všech kulatých značkách, malý trojúhelník u horního/dolního okraje. Volba **Zobrazovat hodnoty u značek** v 2D (výchozí vypnuto).
+diff -ruN WonderShift-View-v0.1.53/TEST_0_1_54.md WonderShift-View-v0.1.54/TEST_0_1_54.md
+--- WonderShift-View-v0.1.53/TEST_0_1_54.md	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.54/TEST_0_1_54.md	2026-12-25 17:47:56.260439451 +0100
+@@ -0,0 +1,5 @@
++# Ověření View 0.1.54
++- Všech 9 JS testovacích souborů prošlo (Node 24): včetně nových testů rozmístění blízkých bodů, stejného odstupu, rezervace Start/Cíl, okrajů, skupin, přirozených stupnic a vykreslení SVG popisků a zachování délky Replay.
++- Simulované rozhraní Leaflet ověřuje přesné kotvení odkazů, posun ikon, tooltipy, přepočet po zoomu a odstranění vrstev; MapLibre/Google testy používají DOM/API doubles. Tiskový test ověřuje hodnoty a legendu při přeplnění.
++- Z Python testů prošlo 21 z 23; testy FIT a párování FIT nelze spustit do konce kvůli chybějícímu modulu fitdecode. Backend je beze změny kromě verze manifestu.
++- Reálný prohlížeč Home Assistant, Map Card a mapové služby nebyly v tomto prostředí spuštěny. Po instalaci ověřit 2D trasy s více extrémy, zoom, přepnutí hodnot, JPG/PDF, 3D MapLibre a skupiny v CZ/EN. Google zachovává dřívější režim značek.
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/analysis-layout.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/analysis-layout.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/analysis-layout.js	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/analysis-layout.js	2026-12-25 17:46:48.759191152 +0100
+@@ -0,0 +1,45 @@
++/** Prezentační skupiny podle původního klíče, nikoli překladu názvu.
++ * Nezasahuje do uložených identifikátorů ani zdroje údajů. */
++export function parameterGroup(key){
++  key=String(key).replace(/^@min:/,"").replace(/^(min|max)_param:/,"");
++  if(["start","finish","@start","@finish"].includes(key))return "route";
++  if(["abs","@event:abs"].includes(key))return "events";
++  if(/^(min|max)_/.test(key)){
++    key=key.replace(/^(min|max)_/,"");
++    if(key==="speed_can")key="can";
++    if(key==="speed_gps")key="gps";
++  }
++  if(/^(fit|gpx):/.test(key))return "external";
++  if(/^(control|phone|app):/i.test(key)||/^(?:(?:moto|esp|state|dbc|gps):)?(?:app_|phone_|transfer_)/i.test(key))return "control";
++  if(/^(esp|bridge):/.test(key))return "bridge";
++  if(/^(gps:|gps$|height$|elevation$|speed_auto$)/.test(key))return "gps";
++  if(/^state:/.test(key))return "events";
++  if(/^dbc:/.test(key))return "dbc";
++  if(/^moto:/.test(key)||["can","rpm","lean"].includes(key))return "moto";
++  return "other";
++}
++const groups=[
++  ["route","Trasa","Route"],["gps","GPS a trasa","GPS and route"],
++  ["moto","Motocykl","Motorcycle"],["events","Stavy a události","States and events"],
++  ["bridge","Bridge","Bridge"],["control","Control / telefon","Control / phone"],
++  ["external","Externí záznam (FIT / GPX)","External record (FIT / GPX)"],
++  ["dbc","DBC – další signály","DBC – additional signals"],["other","Ostatní","Other"]
++];
++export function groupedParameters(items,keyOf,t){
++  const buckets=new Map();
++  for(const item of items){const group=parameterGroup(keyOf(item));if(!buckets.has(group))buckets.set(group,[]);buckets.get(group).push(item);}
++  return groups.filter(([id])=>buckets.has(id)).map(([id,cs,en])=>({id,label:t(cs,en),items:buckets.get(id)}));
++}
++/** Zvolit přirozený krok 1/2/2.5/5 × 10^n. Celé jednotky tam, kde to dává
++ * smysl; malý rozsah má desetinné dílky. Vrchol dat se nikdy neořízne. */
++export function niceAxis(low,high,{target=5,integer=false}={}){
++  if(!Number.isFinite(low)||!Number.isFinite(high)||high<low)return {low:0,high:1,step:1,ticks:[0,1],digits:0};
++  if(high===low){const margin=Math.max(Math.abs(low)*.1,integer?1:.1);low-=margin;high+=margin;}
++  const raw=(high-low)/Math.max(1,target);
++  const magnitude=10**Math.floor(Math.log10(raw));
++  const step=Math.max(integer?1:0,([1,2,2.5,5,10].find(v=>v*magnitude>=raw*(1-1e-10)&&(!integer||v*magnitude<1||Number.isInteger(v*magnitude)))||10)*magnitude);
++  const digits=Math.max(0,Math.min(12,-Math.floor(Math.log10(step))+ (Math.abs(step/10**Math.floor(Math.log10(step))-2.5)<1e-9?1:0)));
++  const start=Math.floor(low/step+1e-10),end=Math.ceil(high/step-1e-10);
++  const round=v=>Number(v.toPrecision(14));
++  return {low:round(start*step),high:round(end*step),step,ticks:Array.from({length:Math.max(2,end-start+1)},(_,i)=>round((start+i)*step)),digits};
++}
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/marker-layout.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/marker-layout.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/marker-layout.js	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/marker-layout.js	2026-12-25 17:45:13.766754037 +0100
+@@ -0,0 +1,35 @@
++/** Rozmístění v obrazových souřadnicích: stejný výchozí odstup od bodu,
++ * přednostně vedle sebe; další řada jen při nedostatku místa. */
++export function placeCallouts(items,width,height,{gap=22,padding=3,clearance=5,blocked=[]}={}){
++  const occupied=[...blocked];
++  const overlaps=r=>occupied.some(o=>r.x<o.x+o.w+clearance&&r.x+r.w+clearance>o.x&&r.y<o.y+o.h+clearance&&r.y+r.h+clearance>o.y);
++  return items.map(({x,y,w,h})=>{
++    if(![x,y,w,h].every(Number.isFinite)||w+2*padding>width||h+2*padding>height)return null;
++    if(x<0||x>width||y<0||y>height)return null;
++    const clamp=v=>Math.max(padding+w/2,Math.min(width-padding-w/2,v));
++    const maxRows=Math.ceil(height/(h+clearance)),maxCols=Math.ceil(width/(w+clearance));
++    for(let row=0;row<maxRows;row++){
++      for(const side of [-1,1]){
++        const edge=y+side*(gap+row*(h+clearance));
++        const top=side<0?edge-h:edge;
++        if(top<padding||top+h>height-padding)continue;
++        for(let col=0;col<=maxCols;col++){
++          for(const direction of col===0?[0]:[-1,1]){
++            const cx=clamp(x+direction*col*(w+clearance));
++            const r={x:cx-w/2,y:top,w,h};
++            if(overlaps(r))continue;
++            occupied.push(r);
++            return {cx,top,edge,points:[[x,y],[x,edge],[cx,edge]],rect:r};
++          }
++        }
++      }
++    }
++    return null;
++  });
++}
++export function paintCallout(ctx,placement,color,weight=1.5){
++  const [[x,y],...rest]=placement.points;
++  ctx.save();ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=weight;
++  ctx.beginPath();ctx.moveTo(x,y);for(const [xx,yy] of rest)ctx.lineTo(xx,yy);ctx.stroke();
++  ctx.beginPath();ctx.arc(x,y,Math.max(2,weight*1.35),0,Math.PI*2);ctx.fill();ctx.restore();
++}
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay-scenes.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay-scenes.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 08:47:03.059423795 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay-scenes.js	2026-12-25 17:45:13.764230481 +0100
+@@ -1,4 +1,4 @@
+-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.53";
++import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.1.54";
+ /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const wrap=v=>((v+180)%360+360)%360-180;
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay3d.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay3d.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 08:47:17.615117841 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/replay3d.js	2026-12-25 17:46:02.797946179 +0100
+@@ -1,8 +1,10 @@
+-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.53";
+-import {upgradedSportKey} from "./activity-labels.js?v=0.1.53";
++import {groupedParameters} from "./analysis-layout.js?v=0.1.54";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.54";
++import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.54";
++import {upgradedSportKey} from "./activity-labels.js?v=0.1.54";
+ /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
+-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.53";
+-import {mapSources} from "./view-settings.js?v=0.1.53";
++import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.1.54";
++import {mapSources} from "./view-settings.js?v=0.1.54";
+ const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
+ const preference="wondershift-replay3d-v1";
+ const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+@@ -102,16 +104,20 @@
+   const reveal=field(sceneRow,t("Postupně vykreslit trasu","Reveal route progressively"),"checkbox",pref.reveal===true);
+   const finishOverview=field(sceneRow,t("Celá trasa na konci","Overview at finish"),"checkbox",pref.finishOverview===true);
+   const showHighlights=field(sceneRow,t("Zobrazit značky","Show highlights"),"checkbox",pref.showHighlights===true);
+-  const markerGrid=el(scenePanel,"div");markerGrid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:5px";
++  const markerGrid=el(scenePanel,"div");markerGrid.style.cssText="display:grid;gap:5px";
+   const note=el(scenePanel,"small",t("Značky se objeví při průjezdu bodem a v celkovém pohledu. Zobrazují jen skutečně zaznamenané hodnoty s platnou polohou.","Highlights appear near their passage time and in the overview. Only recorded values with a valid position are shown."));
+   let chosen=new Set(Array.isArray(pref.highlightKeys)?pref.highlightKeys.map(k=>choiceEdge(k)==="min"?minChoice(upgradedSportKey(choiceKey(k),keys)):upgradedSportKey(k,keys)):["@start","@finish","speed_auto","height"]);
+   const eventMarks=events.filter(m=>m.properties?.kind==="abs"&&m.properties.Čas&&Number.isFinite(Date.parse(m.properties.Čas))&&m.geometry?.coordinates?.slice(0,2).every(Number.isFinite)).map(m=>({key:"@event:abs",time:(Date.parse(m.properties.Čas)-start)/1000,coord:m.geometry.coordinates.slice(0,2)}));
+   const markName=k=>k==="@event:abs"?t("Zásah ABS","ABS intervention"):k==="@start"?t("Start","Start"):k==="@finish"?t("Cíl","Finish"):choiceEdge(k)==="min"?t("Min.","Min.")+" "+names(choiceKey(k)):(/lean/i.test(k)?t("Největší náklon","Greatest lean"):t("Max.","Max.")+" "+names(k));
+   let marks=[];
+   const updateMarks=()=>{marks=highlights(series,segments,Array.from(chosen).filter(k=>k==="@start"||k==="@finish"||(keys.includes(choiceKey(k))&&!eventKey(choiceKey(k)))));if(chosen.has("@event:abs"))marks.push(...eventMarks);};
+-  for(const k of ["@start","@finish",...(eventMarks.length?["@event:abs"]:[]),...keys.filter(k=>!eventKey(k)).flatMap(k=>[k,minChoice(k)])]){
+-    const n=field(markerGrid,markName(k),"checkbox",chosen.has(k));
+-    n.onchange=()=>{n.checked?chosen.add(k):chosen.delete(k);updateMarks();save();draw();};
++  const markerKeys=["@start","@finish",...(eventMarks.length?["@event:abs"]:[]),...keys.filter(k=>!eventKey(k)).flatMap(k=>[k,minChoice(k)])];
++  for(const group of groupedParameters(markerKeys,k=>k,t)){
++    const section=el(markerGrid,"details");section.open=["route","gps","moto"].includes(group.id);
++    el(section,"summary",group.label);
++    const grid=el(section,"div");grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:5px";
++    for(const k of group.items){const n=field(grid,markName(k),"checkbox",chosen.has(k));
++      n.onchange=()=>{n.checked?chosen.add(k):chosen.delete(k);updateMarks();save();draw();};}
+   }
+   updateMarks();
+   const save=()=>localStorage.setItem(preference,JSON.stringify({camera:camera.value,reveal:reveal.checked,finishOverview:finishOverview.checked,showHighlights:showHighlights.checked,highlightKeys:[...chosen],source:sources[Number(selector.value)]?.name,follow:follow.checked,tilt:+tilt.value,zoom:+zoom.value,quality:quality.value,rate:+rate.value,mini,showMini:showMini.checked}));
+@@ -122,7 +128,7 @@
+     miniPanel.querySelectorAll(".ws-minirow").forEach(n=>n.remove());
+     mini.forEach((m,index)=>{
+       const row=el(miniPanel,"div");row.className="ws-minirow";row.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
+-      const key=el(row,"select");for(const k of keys)el(key,"option",names(k)).value=k;key.value=m.key;
++      const key=el(row,"select");for(const group of groupedParameters(keys,k=>k,t)){const opts=el(key,"optgroup");opts.label=group.label;for(const k of group.items)el(opts,"option",names(k)).value=k;}key.value=m.key;
+       if(key.selectedIndex<0)key.value=keys[0]||"";
+       key.onchange=()=>{m.key=key.value;save();updateMini();draw();};
+       const mode=el(row,"select");for(const [v,l] of [["number",t("Číslo","Number")],["gauge",t("Budík","Gauge")],["bar",t("Sloupec","Bar")],["graph",t("Graf","Graph")]])el(mode,"option",l).value=v;mode.value=m.type;mode.onchange=()=>{m.type=mode.value;save();draw();};
+@@ -224,31 +230,22 @@
+     const sw=stage.clientWidth||1,sh=stage.clientHeight||1;
+     const sx=crop?crop.scale:w/sw,sy=crop?crop.scale:h/sh;
+     const x0=crop?crop.x:0,y0=crop?crop.y:0;
+-    const font=Math.max(11,w*.015),used=[];
++    const font=Math.max(11,w*.015);
+     ctx.font="bold "+font+"px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+-    for(const m of activeMarks()){
++    const items=activeMarks().map(m=>{
+       const p=map.project(m.coord),x=p.x*sx-x0,y=p.y*sy-y0;
+-      if(x<0||x>w||y<0||y>h)continue;
+       const label=labelMark(m),style=badgeStyle(m),value=badgeValue(m);
+       const size=Math.max(36,Math.min(w*.09,Math.max(font*2.7,h*.08)));
+-      const bw=style?size:Math.min(w-8,ctx.measureText(label).width+18),bh=style?badgeHeight(value)*size/markerSize:font*1.9;
+-      const clampX=v=>Math.max(bw/2+4,Math.min(w-bw/2-4,v));
+-      const initialTop=Math.max(3,Math.min(h-bh-4,y-Math.max(38,h*.12)-bh));
+-      let cx=clampX(x),top=initialTop,found=false;
+-      const overlaps=(xx,yy)=>used.some(r=>xx+bw/2+3>r.x&&xx-bw/2-3<r.x+r.w&&yy<r.y+r.h+3&&yy+bh+3>r.y);
+-      for(let ring=0;ring<=5&&!found;ring++){
+-        for(const [dx,dy] of ring===0?[[0,0]]:[[0,-ring],[-ring,0],[ring,0],[-ring,-ring],[ring,-ring],[0,ring],[-ring,ring],[ring,ring]]){
+-          const xx=clampX(x+dx*(bw+8)),yy=initialTop+dy*(bh+6);
+-          if(yy>=3&&yy+bh<h-3&&!overlaps(xx,yy)){cx=xx;top=yy;found=true;break;}
+-        }
+-      }
+-      if(!found)continue;
+-      used.push({x:cx-bw/2,y:top,w:bw,h:bh});
+-      ctx.strokeStyle=markColor(m);ctx.lineWidth=Math.max(1.5,w*.0017);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,top+bh);ctx.lineTo(cx,top+bh);ctx.stroke();
+-      ctx.fillStyle=markColor(m);ctx.beginPath();ctx.arc(x,y,Math.max(3,w*.004),0,2*Math.PI);ctx.fill();
++      return {m,x,y,label,style,value,size,w:style?size:Math.min(w-8,ctx.measureText(label).width+18),h:style?badgeHeight(value)*size/markerSize:font*1.9};
++    });
++    const placements=placeCallouts(items,w,h,{gap:Math.max(22,Math.min(40,h*.06)),clearance:6});
++    items.forEach((item,i)=>{
++      const placed=placements[i];if(!placed)return;
++      const {m,label,style,value,size,w:bw,h:bh}=item,{cx,top}=placed;
++      paintCallout(ctx,placed,markColor(m),Math.max(1.5,w*.0017));
+       if(style){paintExtreme(ctx,cx,top+size/2,style,size,value);}
+-      else{ctx.fillStyle="#fffffff5";ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);ctx.fillStyle=markColor(m);ctx.fillText(label,cx,top+bh/2,bw-10);}
+-    }
++      else{ctx.fillStyle="#fffffff5";ctx.strokeStyle=markColor(m);ctx.fillRect(cx-bw/2,top,bw,bh);ctx.strokeRect(cx-bw/2,top,bw,bh);ctx.fillStyle=markColor(m);ctx.fillText(label,cx,top+bh/2,bw-10);}
++    });
+     ctx.textBaseline="alphabetic";
+   }
+   function drawOverlay(ctx,w,h,credits=false,crop=null){
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/ride-export.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/ride-export.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 08:47:03.059136021 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/ride-export.js	2026-12-25 17:47:38.535847187 +0100
+@@ -1,4 +1,5 @@
+-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.53";
++import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.1.54";
++import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.1.54";
+ export function download(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const link = document.createElement("a");
+@@ -166,22 +167,25 @@
+     context.strokeStyle = print && !print.useTrackColors ? "#d82129" : color;
+     context.stroke();
+   }
+-  const occupied=[];let needsLegend=false;
++  let needsLegend=false;
++  const custom=markers.filter(m=>extremeStyle(m.properties.kind)),size=print?44:36;
++  const customItems=custom.map(m=>({...point(m.geometry.coordinates),w:size,h:badgeHeight(markerValue(m.properties))*size/markerSize}));
++  const blocked=markers.filter(m=>!extremeStyle(m.properties.kind)).map(m=>{const {x,y}=point(m.geometry.coordinates);return {x:x-14,y:y-14,w:28,h:28};});
++  if(!print&&summary.length){
++    context.font="bold 13px sans-serif";
++    blocked.push({x:8,y:8,w:Math.min(width-16,Math.max(...summary.map(line=>context.measureText(line).width))+20),h:summary.length*18+10});
++  }
++  const placements=placeCallouts(customItems,width,height-35,{gap:22,padding:3,blocked});
++  let customIndex=0;
+   for (const {geometry, properties} of markers) {
+     const {x, y} = point(geometry.coordinates);
+     const kind = properties.kind;
+     const style=extremeStyle(kind);
+     if(style){
+-      const size=print?44:36,value=markerValue(properties),bh=badgeHeight(value)*size/markerSize;
+-      const candidates=[[0,0]];
+-      for(let ring=1;ring<=8;ring++)for(const [dx,dy] of [[1,0],[-1,0],[0,-1],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]])candidates.push([dx*ring*(size+4),dy*ring*(bh+4)]);
+-      const fits=(r)=>r.x>=2&&r.y>=2&&r.x+r.w<=width-2&&r.y+r.h<=height-36&&!occupied.some(o=>r.x<o.x+o.w&&r.x+r.w>o.x&&r.y<o.y+o.h&&r.y+r.h>o.y);
+-      let bx=x,by=y,placed=false;
+-      for(const [dx,dy] of candidates){const r={x:x+dx-size/2,y:y+dy-size/2,w:size,h:bh};if(fits(r)){bx=x+dx;by=y+dy;placed=true;break;}}
+-      if(!placed)needsLegend=true;
+-      occupied.push({x:bx-size/2,y:by-size/2,w:size,h:bh});
+-      if(bx!==x||by!==y){context.strokeStyle=style.color;context.lineWidth=1.2;context.beginPath();context.moveTo(x,y);context.lineTo(bx,by);context.stroke();}
+-      paintExtreme(context,bx,by,style,size,value);continue;
++      const placed=placements[customIndex++];
++      if(!placed){needsLegend=true;context.fillStyle=style.color;context.beginPath();context.arc(x,y,2.5,0,Math.PI*2);context.fill();continue;}
++      paintCallout(context,placed,style.color,1.5);
++      paintExtreme(context,placed.cx,placed.top+size/2,style,size,markerValue(properties));continue;
+     }
+     const min = kind.startsWith("min_");
+     const color = kind === "start" ? "#15803d" : kind === "finish" ? "#b91c1c" :
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-map.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-map.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 08:47:03.057913349 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-map.js	2026-12-25 17:45:13.762289062 +0100
+@@ -1,4 +1,4 @@
+-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.53";
++import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.1.54";
+ // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
+ export function rideColor(id) {
+   let hash = 0;
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-point-tooltip.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-point-tooltip.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 08:47:03.057219042 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/route-point-tooltip.js	2026-12-25 17:46:02.792778724 +0100
+@@ -1,4 +1,5 @@
+-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.53";
++import {placeCallouts} from "./marker-layout.js?v=0.1.54";
++import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.1.54";
+ function nearLine(points, cursor) {
+   for (let index = 0; index < points.length; index++) {
+     const start = points[Math.max(0, index - 1)];
+@@ -20,6 +21,7 @@
+       super(map, name, options);
+       this.points = options.points || [];
+       this.extremeMarkers = options.extremeMarkers || [];
++      this.markerAnchors=options.anchors||[];
+       this.extremeLayers=[];
+       this.labels = options.labels || [];
+       this.overview = options.overview || [];
+@@ -37,29 +39,42 @@
+         bubbles: true, composed: true, detail: this.map,
+       }));
+       this.tooltip = L.tooltip({direction: "top", offset: [0, -8]});
+-      // Přesně shodné souřadnice: sousední odznaky ve stejném kotvení,
+-      // tooltip každého stále patří jeho vlastní veličině.
+-      const groups=new Map();
+-      for(const item of this.extremeMarkers){
+-        const key=item.lat+":"+item.lon;
+-        if(!groups.has(key))groups.set(key,[]);
+-        groups.get(key).push(item);
+-      }
+-      for(const items of groups.values())items.forEach((item,index)=>{
+-        const shift=(index-(items.length-1)/2)*(markerSize+2);
+-        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,badgeHeight(item.value)],iconAnchor:[markerSize/2-shift,markerSize/2]});
+-        const label=document.createElement("div");label.textContent=item.label;
+-        const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(this.map);
+-        marker.bindTooltip(label,{direction:"top",offset:[shift,-8]});
+-        marker.on("click",()=>marker.openTooltip());
+-        this.extremeLayers.push(marker);
+-      });
++      this.layoutExtremes();
++      this.map.on("zoomend moveend resize", this.layoutExtremes, this);
+       this.map.eachLayer(this.bindLabel, this);
+       this.map.on("layeradd", this.onLayerAdded, this);
+       this.map.on("mousemove click", this.showPoint, this);
+       this.map.on("mouseout movestart zoomstart", this.hidePoint, this);
+     }
+ 
++    /** Odkazová čára končí na původní GPS pozici; posouvá se jen ikona. */
++    layoutExtremes() {
++      this.extremeLayers.forEach(layer=>layer.remove());this.extremeLayers=[];
++      if(!this.extremeMarkers.length)return;
++      const map=this.map, size=map.getSize();
++      const anchors=this.extremeMarkers.map(item=>map.latLngToContainerPoint([item.lat,item.lon]));
++      const blocked=this.markerAnchors.map(([lon,lat])=>{
++        const p=map.latLngToContainerPoint([lat,lon]);return {x:p.x-16,y:p.y-16,w:32,h:32};
++      });
++      const placements=placeCallouts(this.extremeMarkers.map((item,i)=>({...anchors[i],w:markerSize,h:badgeHeight(item.value)})),size.x,size.y,{blocked});
++      this.extremeMarkers.forEach((item,index)=>{
++        const p=anchors[index],place=placements[index];
++        if(p.x<0||p.y<0||p.x>size.x||p.y>size.y)return;
++        // Při skutečně přeplněné mapě zůstane značka dostupná alespoň bez kolizního posunu.
++        const h=badgeHeight(item.value),cx=place?.cx??p.x,top=place?.top??p.y-h-22;
++        const edge=place?.edge??top+h;
++        const points=place?.points??[[p.x,p.y],[p.x,edge],[cx,edge]];
++        const line=L.polyline(points.map(([x,y])=>map.containerPointToLatLng([x,y])),{color:item.style.color,weight:1.5,interactive:false}).addTo(map);
++        const dot=L.circleMarker([item.lat,item.lon],{radius:2.5,color:item.style.color,fillColor:item.style.color,weight:1,fillOpacity:1,interactive:false}).addTo(map);
++        const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,h],iconAnchor:[markerSize/2+p.x-cx,p.y-top]});
++        const label=document.createElement("div");label.textContent=item.label;
++        const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(map);
++        marker.bindTooltip(label,{direction:"top",offset:[cx-p.x,top-p.y]});
++        marker.on("click",()=>marker.openTooltip());
++        this.extremeLayers.push(line,dot,marker);
++      });
++    }
++
+     onLayerAdded(event) {
+       this.bindLabel(event.layer);
+     }
+@@ -152,6 +167,7 @@
+       this.map.getContainer().removeEventListener("wondershift-replay-position",this.replayPosition);
+       this.replayMarker?.remove();
+       this.extremeLayers.forEach(layer=>layer.remove());this.extremeLayers=[];
++      this.map.off("zoomend moveend resize", this.layoutExtremes, this);
+       this.map.off("layeradd", this.onLayerAdded, this);
+       this.map.off("mousemove click", this.showPoint, this);
+       this.map.off("mouseout movestart zoomstart", this.hidePoint, this);
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-dashboard.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-dashboard.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 08:47:03.059861134 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-dashboard.js	2026-12-25 17:45:13.765250139 +0100
+@@ -1,4 +1,4 @@
+-import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.53";
++import {profileData, deviceProfile} from "./vehicle-profiles.js?v=0.1.54";
+ /** WonderShift 0.1.42: generujeme konfiguraci nativních HA karet, ne další senzory.
+  * Regenerace pouze při změně registrů. Běžné hodnoty obsluhuje přímo frontend HA.
+  * Žádná pevná MAC, názvy entit ani závislost na jazyce při identifikaci MQTT zařízení.
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-view-card.js WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-view-card.js
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 08:47:03.058910992 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/frontend/wondershift-view-card.js	2026-12-25 17:47:38.539216861 +0100
+@@ -1,9 +1,10 @@
+-import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.53";
+-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.53";
+-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.53";
+-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.53";
+-import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.53";
+-import { rideColor } from "./route-map.js?v=0.1.53";
++import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.1.54";
++import {customMarkerKind,extremeStyle,eventKey,markerValue} from "./extreme-markers.js?v=0.1.54";
++import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.1.54";
++import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.1.54";
++import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.1.54";
++import { download, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.1.54";
++import { rideColor } from "./route-map.js?v=0.1.54";
+ 
+ const UI_EN={"Období": "Period", "Celkem": "All time", "Rok": "Year", "Měsíc": "Month", "Týden": "Week", "Den": "Day", "Bez časových značek": "No timestamps", "Obnovit archiv": "Refresh archive", "Žádné neukončené jízdy.": "No unfinished rides.", "Odstranit použité Live části": "Remove used Live segments", "Obnovit jízdu": "Recover ride", "Všechny kategorie": "All categories", "Bez kategorie": "No category", "Všechny motocykly": "All motorcycles", "Bez VIN": "No VIN", "Filtry jízd": "Ride filters", "Datum": "Date", "Délka (km)": "Distance (km)", "Doba (min)": "Duration (min)", "Vymazat filtry": "Clear filters", "Na mapu vše z filtru": "Show all filtered rides", "Na mapu nic": "Clear map selection", "Žádné jízdy neodpovídají filtru.": "No matching rides.", "Zpět do knihy jízd": "Back to ride log", "Vyber jízdu v knize jízd.": "Select a ride in the ride log.", "Vrátit úpravu": "Undo edit", "Mapový podklad ": "Basemap ", "Detail podkladu A4 ": "A4 map detail ", "Běžný": "Normal", "Mapa A4 · PDF": "A4 map · PDF", "Od": "From", "Do": "To", "Nadmořská výška": "Elevation", "Kniha jízd": "Ride log", "Zobrazit na mapě": "Show on map", "Upravená": "Edited", "Zrušit": "Cancel", "Uložit": "Save", "Název": "Name", "Rozdělit": "Split", "Sloučit": "Merge", "Grafy": "Charts", "Značky na mapě": "Map markers", "Start": "Start", "Cíl": "Finish", "Největší náklon": "Maximum lean", "Zásah ABS": "ABS intervention"};
+ 
+@@ -30,6 +31,10 @@
+         .rides button { text-align: left; }
+         .rides button.edited-ride { background: color-mix(in srgb, #69aef2 17%, var(--card-background-color, white)); }
+         .rides button.remainder-ride { background: color-mix(in srgb, #f8a552 21%, var(--card-background-color, white)); }
++        .parameter-group { min-width:0; margin:4px 0; border-bottom:1px solid var(--divider-color,#ddd); padding:3px 0; }
++        .parameter-group summary { font-weight:600; cursor:pointer; padding:4px 0; }
++        fieldset { min-width:0; max-width:100%; box-sizing:border-box; }
++        .parameter-group label { max-width:100%; overflow-wrap:anywhere; }
+         fieldset label { display: inline-flex; align-items: center; margin: 4px 10px 4px 0; }
+         canvas { width: 100%; height: 150px; display: block; }
+       </style><ha-card><div class="brand"><strong>WonderShift View</strong></div><div class="body"></div></ha-card>`;
+@@ -170,8 +175,8 @@
+           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
+           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+             name: "WonderShift body trasy",
+-            url: new URL("./route-point-tooltip.js?v=0.1.53", import.meta.url).href,
+-            options: {points: routePoints, labels: pointLabels, extremeMarkers, overview},
++            url: new URL("./route-point-tooltip.js?v=0.1.54", import.meta.url).href,
++            options: {points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
+           }] : [])],
+           ...(base?.type === "wms" ? {vector_style: false} : {}),
+           tile_layer_url: base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
+@@ -993,7 +998,7 @@
+     const samples = this.state.attributes.route_points || [];
+     if(summary.has_timestamps && samples.some(p=>p[2])){
+       const open=this.element(this.body,"button","3D Replay");
+-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.53");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
++      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.1.54");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>m.properties.kind==="abs"),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+     }
+     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),false,()=>drawMap());
+     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+@@ -1002,11 +1007,14 @@
+       if((speedMode.value==="both"&&!auto)||(speedMode.value==="auto"&&auto)||(["can","gps"].includes(speedMode.value)&&key.endsWith("_"+speedMode.value))) continue;
+       const i=markers.findIndex(m=>m.properties.kind===key);if(i>=0)markers.splice(i,1);
+     }
+-    for (const {properties} of markers) {
+-      const kind = properties.kind;
+-      if (!selectedMarkers.has(kind)) {
+-        selectedMarkers.set(kind, choice(mapControls, `map-${kind}`, properties.Název || kind,
+-          ["start", "finish"].includes(kind), drawMap));
++    const markerChoices=[...new Map(markers.map(m=>[m.properties.kind,m.properties])).values()];
++    for(const group of groupedParameters(markerChoices,p=>p.kind,(a,b)=>this.t(a,b))){
++      const section=this.element(mapControls,"details");section.className="parameter-group";
++      section.open=["route","gps","moto"].includes(group.id);
++      this.element(section,"summary",group.label);
++      for(const properties of group.items){
++        const kind=properties.kind;
++        selectedMarkers.set(kind,choice(section,`map-${kind}`,properties.Název||kind,["start","finish"].includes(kind),drawMap));
+       }
+     }
+     mapControls.hidden = selectedMarkers.size === 0;
+@@ -1062,8 +1070,11 @@
+     let seek=()=>{};
+     const chosenGraphs=()=>graphOptions.filter(([key])=>selectedGraphs.get(key)?.checked);
+     const drawGraphs = () => {this.drawGraphs(graphPanel, speedSeries, summary,chosenGraphs(), t=>seek(t));this.replayRefresh?.();};
+-    for (const [key, label] of graphOptions) {
+-      if (speedSeries[key]?.length) selectedGraphs.set(key, choice(graphControls, `graph-${key}`, label, ["can","gps","speed_auto","rpm","height","elevation"].includes(key), drawGraphs));
++    for(const group of groupedParameters(graphOptions.filter(([key])=>speedSeries[key]?.length),p=>p[0],(a,b)=>this.t(a,b))){
++      const section=this.element(graphControls,"details");section.className="parameter-group";
++      section.open=["gps","moto"].includes(group.id);
++      this.element(section,"summary",group.label);
++      for(const [key,label] of group.items)selectedGraphs.set(key,choice(section,`graph-${key}`,label,["can","gps","speed_auto","rpm","height","elevation"].includes(key),drawGraphs));
+     }
+     graphDetails.hidden = selectedGraphs.size === 0;
+     drawGraphs();
+@@ -1088,7 +1099,7 @@
+       if (!series?.length) continue;
+       const max = series.reduce((peak, point) => Math.max(peak, point[1]), -Infinity);
+       const min = series.reduce((peak, point) => Math.min(peak, point[1]), Infinity);
+-      this.element(panel, "strong", `${label} · max. ${this.display(unit === "km/h" ? Math.round(max) : max, unit)}`);
++      this.element(panel, "strong", `${label} · max. ${this.display(max, unit)}`);
+       const duration = Math.max(1, summary.duration_s || 0, series.at(-1)[0]);
+       const segments=[], gap=this.sampleGap(series);
+       for(const point of series){
+@@ -1124,10 +1135,18 @@
+     svg.setAttribute("aria-label", `${label} (${yUnit}), vodorovná osa ${xUnit}`);
+     svg.style.cssText = "display:block;width:100%;height:190px;margin-bottom:12px";
+     panel.append(svg);
++    const axis=niceAxis(low,high,{integer:["rpm","m","bpm","km/h","W","%"].includes(yUnit)&&high-low>=4});
++    low=axis.low;high=axis.high;
++    const timeAxis=niceAxis(0,end/xDivisor,{target:4,integer:end/xDivisor>=4});
++    const locale=this.t("cs-CZ","en-US");
++    const formatY=new Intl.NumberFormat(locale,{maximumFractionDigits:axis.digits});
++    const formatX=new Intl.NumberFormat(locale,{maximumFractionDigits:timeAxis.digits});
++    const maxLabel=Math.max(...axis.ticks.map(v=>(formatY.format(v)+" "+yUnit).length));
++    const left=Math.max(64,Math.min(190,maxLabel*7+10)),right=18;
+     const plot = document.createElementNS(svg.namespaceURI, "svg");
+-    plot.setAttribute("x", "64");
++    plot.setAttribute("x", String(left));
+     plot.setAttribute("y", "12");
+-    plot.style.width = "calc(100% - 82px)";
++    plot.style.width = `calc(100% - ${left+right}px)`;
+     plot.setAttribute("height", "140");
+     plot.setAttribute("viewBox", "0 0 1000 140");
+     plot.setAttribute("preserveAspectRatio", "none");
+@@ -1139,21 +1158,15 @@
+       parent.append(child);
+       return child;
+     };
+-    const format = new Intl.NumberFormat("cs", {maximumFractionDigits: 2});
+-    for (let tick = 0; tick <= 4; tick++) {
+-      const fraction = tick / 4;
+-      const y = 140 * fraction;
+-      node(plot, "line", {x1: 0, x2: 1000, y1: y, y2: y,
+-        stroke: "var(--divider-color, #c4c9cc)", "vector-effect": "non-scaling-stroke"});
+-      node(svg, "text", {x: 59, y: y + 16, "text-anchor": "end", fill: "currentColor", "font-size": 11},
+-        `${format.format(yUnit === "km/h" ? Math.round(high - fraction * (high - low)) : high - fraction * (high - low))} ${yUnit}`);
+-    }
+-    node(plot, "path", {d: "M0 0V140H1000", fill: "none", stroke: "currentColor",
+-      "vector-effect": "non-scaling-stroke"});
+-    for (const [x, anchor, value] of [[64, "start", 0], ["50%", "middle", end / 2], ["100%", "end", end]]) {
+-      node(svg, "text", {x, y: 173, dx: anchor === "end" ? -18 : anchor === "middle" ? 23 : 0,
+-        "text-anchor": anchor, fill: "currentColor", "font-size": 11},
+-      `${format.format(value / xDivisor)} ${xUnit}`);
++    for (const value of axis.ticks) {
++      const y=140*(high-value)/(high-low);
++      node(plot,"line",{x1:0,x2:1000,y1:y,y2:y,stroke:"var(--divider-color, #c4c9cc)","vector-effect":"non-scaling-stroke"});
++      node(svg,"text",{x:left-5,y:y+16,"text-anchor":"end",fill:"currentColor","font-size":11},`${formatY.format(value)} ${yUnit}`);
++    }
++    node(plot,"path",{d:"M0 0V140H1000",fill:"none",stroke:"currentColor","vector-effect":"non-scaling-stroke"});
++    for(const value of timeAxis.ticks.filter(v=>v>=0&&v<=end/xDivisor)){
++      const fraction=value*xDivisor/end;
++      node(svg,"text",{x:`${fraction*100}%`,y:173,dx:left*(1-fraction)-right*fraction,"text-anchor":fraction===0?"start":fraction>.85?"end":"middle",fill:"currentColor","font-size":11},`${formatX.format(value)} ${xUnit}`);
+     }
+     for (const segment of segments) {
+       const vertices = segment.map(([x, y]) => [
+diff -ruN WonderShift-View-v0.1.53/custom_components/wondershift_view/manifest.json WonderShift-View-v0.1.54/custom_components/wondershift_view/manifest.json
+--- WonderShift-View-v0.1.53/custom_components/wondershift_view/manifest.json	2026-12-25 08:47:03.056664967 +0100
++++ WonderShift-View-v0.1.54/custom_components/wondershift_view/manifest.json	2026-12-25 17:45:13.767069523 +0100
+@@ -1,7 +1,7 @@
+ {
+   "domain": "wondershift_view",
+   "name": "WonderShift View",
+-  "version": "0.1.53",
++  "version": "0.1.54",
+   "config_flow": true,
+   "single_config_entry": true,
+   "after_dependencies": [
+diff -ruN WonderShift-View-v0.1.53/tests/analysis-layout.test.mjs WonderShift-View-v0.1.54/tests/analysis-layout.test.mjs
+--- WonderShift-View-v0.1.53/tests/analysis-layout.test.mjs	1970-01-01 01:00:00.000000000 +0100
++++ WonderShift-View-v0.1.54/tests/analysis-layout.test.mjs	2026-12-25 17:47:38.545915986 +0100
+@@ -0,0 +1,47 @@
++import assert from "node:assert/strict";
++import {placeCallouts} from "../custom_components/wondershift_view/frontend/marker-layout.js";
++import {niceAxis,groupedParameters,parameterGroup} from "../custom_components/wondershift_view/frontend/analysis-layout.js";
++const items=[{x:140,y:150,w:36,h:62},{x:145,y:152,w:36,h:62},{x:150,y:155,w:36,h:36}];
++const positions=placeCallouts(items,400,300);
++assert.ok(positions.every(Boolean));
++for(let i=0;i<items.length;i++){
++ const p=positions[i],m=items[i];
++ assert.deepEqual(p.points[0],[m.x,m.y]);assert.equal(m.y-p.edge,22);
++ assert.equal(p.points[1][0],m.x);assert.equal(p.points[2][1],p.edge);
++ for(const other of positions.slice(0,i))assert.ok(p.rect.x>=other.rect.x+other.rect.w||other.rect.x>=p.rect.x+p.rect.w||p.rect.y>=other.rect.y+other.rect.h||other.rect.y>=p.rect.y+p.rect.h);
++}
++assert.ok(placeCallouts([{x:2,y:4,w:36,h:62}],320,200)[0].edge>4);
++assert.ok(placeCallouts([{x:100,y:100,w:36,h:36}],320,200,{blocked:[{x:80,y:35,w:40,h:43}]})[0].cx!==100);
++for(const [low,high,integer] of [[0,3215,true],[0,447,true],[0,101,true],[0,92,true],[-32,44,true],[2.1,2.6,false],[0,0,false]]){
++ const a=niceAxis(low,high,{integer});assert.ok(a.low<=low&&a.high>=high&&a.high>a.low);
++ assert.ok(a.ticks.every(Number.isFinite));if(integer)assert.ok(a.ticks.every(Number.isInteger));
++}
++assert.deepEqual(niceAxis(0,3215,{integer:true}).ticks,[0,1000,2000,3000,4000]);
++assert.equal(parameterGroup("max_param:fit:heart_rate"),"external");
++assert.equal(parameterGroup("@min:dbc:Coolant"),"dbc");
++assert.equal(parameterGroup("max_speed_gps"),"gps");
++assert.equal(parameterGroup("esp:CPU0"),"bridge");
++assert.equal(parameterGroup("state:app_cpu"),"control");
++assert.deepEqual(groupedParameters(["rpm","fit:heart_rate","gps"],k=>k,(_cs,en)=>en).map(g=>g.id),["gps","moto","external"]);
++console.log("PASS callout geometry, neighboring and overlapping points, edges, blocked icons, rounded scales and groups.");
++// Jednotky jsou součástí renderované osy a délka levého okraje se přizpůsobí.
++const registry=new Map();
++globalThis.HTMLElement=class {};
++globalThis.customElements={get:k=>registry.get(k),define:(k,v)=>registry.set(k,v)};
++globalThis.window={};
++class Node {
++ constructor(tag){this.tag=tag;this.namespaceURI="http://www.w3.org/2000/svg";this.children=[];this.attrs={};this.style={};this.dataset={};}
++ setAttribute(k,v){this.attrs[k]=String(v);}
++ append(n){this.children.push(n);}
++ addEventListener(){}
++}
++globalThis.document={createElementNS:(_ns,t)=>new Node(t)};
++await import("../custom_components/wondershift_view/frontend/wondershift-view-card.js");
++const card=new (registry.get("wondershift-view-card"))();
++const panel=new Node("div");
++card.lineChart(panel,[[[0,0],[3600,3215]]],"RPM","min","rpm",3600,0,3215,60,()=>{});
++const svg=panel.children[0],texts=svg.children.filter(n=>n.tag==="text").map(n=>n.textContent);
++assert(texts.includes("4\u00a0000 rpm"));assert(texts.includes("1\u00a0000 rpm"));assert(texts.includes("60 min"));
++const plot=svg.children[0];assert(Number(plot.attrs.x)>=64);
++assert.equal(plot.children.find(n=>n.dataset.replayDuration)?.dataset.replayDuration,"3600");
++console.log("PASS graph rendering, complete rounded axis labels and unchanged replay duration.");
+diff -ruN WonderShift-View-v0.1.53/tests/extreme-markers.test.mjs WonderShift-View-v0.1.54/tests/extreme-markers.test.mjs
+--- WonderShift-View-v0.1.53/tests/extreme-markers.test.mjs	2026-12-25 08:47:48.189322340 +0100
++++ WonderShift-View-v0.1.54/tests/extreme-markers.test.mjs	2026-12-25 17:46:48.758877710 +0100
+@@ -27,17 +27,20 @@
+  on(){}
+  remove(){this.removed=true;}
+ }
+-const L={divIcon:o=>o,marker:(p,o)=>new Marker(p,o),Marker,tooltip:()=>({remove(){}})};
++const L={divIcon:o=>o,marker:(p,o)=>new Marker(p,o),polyline:(p,o)=>new Marker(p,o),circleMarker:(p,o)=>new Marker(p,o),Marker,tooltip:()=>({remove(){}})};
+ globalThis.document={createElement:()=>({textContent:""})};
+ globalThis.CustomEvent=class{};
+-const map={getContainer:()=>({addEventListener(){},removeEventListener(){},dispatchEvent(){}}),eachLayer(){},on(){},off(){}};
++const handlers={};
++const map={getSize:()=>({x:360,y:300}),latLngToContainerPoint:()=>({x:180,y:150}),containerPointToLatLng:p=>p,getContainer:()=>({addEventListener(){},removeEventListener(){},dispatchEvent(){}}),eachLayer(){},on(event,fn,ctx){handlers[event]=()=>fn.call(ctx);},off(){}};
+ const Plugin=makePlugin(L,class{constructor(map){this.map=map;}});
+ const plugin=new Plugin(map,"test",{extremeMarkers:[{lat:50,lon:14,style:high,value:{number:"305",unit:"m"},label:"max ALT"},{lat:50,lon:14,style:abs,label:"ABS"}]});
+ plugin.renderMap();
+-assert.equal(layers.length,2);
+-assert.notEqual(layers[0].options.icon.iconAnchor[0],layers[1].options.icon.iconAnchor[0]);
+-assert.equal(layers[0].tip.textContent,"max ALT");assert.equal(layers[0].options.icon.iconSize[1],62);assert.match(layers[0].options.icon.html,/305/);assert.equal(layers[1].options.icon.iconSize[1],36);
+-assert.equal(layers[1].tip.textContent,"ABS");
++assert.equal(layers.length,6);
++assert.notEqual(layers[2].options.icon.iconAnchor[0],layers[5].options.icon.iconAnchor[0]);
++assert.equal(layers[2].tip.textContent,"max ALT");assert.equal(layers[2].options.icon.iconSize[1],62);assert.match(layers[2].options.icon.html,/305/);assert.equal(layers[5].options.icon.iconSize[1],36);
++assert.equal(layers[5].tip.textContent,"ABS");
++assert.deepEqual(layers[0].position.slice(0,2),[[180,150],[180,128]]);
++handlers["zoomend moveend resize"]();assert.equal(layers.length,12);assert.ok(layers.slice(0,6).every(m=>m.removed));
+ plugin.destroy();assert.ok(layers.every(m=>m.removed));
+ console.log("PASS extrema styles, safe abbreviations, distinct colors, ABS event, min selection, Leaflet markers and cleanup.");
+ 
