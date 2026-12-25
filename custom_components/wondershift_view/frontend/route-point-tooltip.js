@@ -1,5 +1,5 @@
-import {placeCallouts} from "./marker-layout.js?v=0.2.0";
-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.0";
+import {placeCallouts} from "./marker-layout.js?v=0.2.1";
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.1";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];

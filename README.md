@@ -1,8 +1,16 @@
-# WonderShift View 0.2.0
+# WonderShift View 0.2.1
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## 0.2.1 — video MP4/WebM a vlastní trasa pro Earth Studio
+
+- Video: Auto upřednostní MP4 (nejdříve H.264), při nepodporovaném formátu nebo selhání synchronní inicializace zkusí WebM. Volitelně lze vybrat podporovaný formát přímo. Skutečný MIME typ určí příponu; kodek a dostupnost závisí na prohlížeči. Pokud selže již běžící enkodér, export skončí s chybou a lze ručně zkusit jiný formát.
+- Názvy podle začátku jízdy v místním čase prohlížeče: `20261225_162259_3D.mp4`, `20261225_162259_3D.webm` a `20261225_162259_ES.kml`. Opakované exporty v témže prohlížeči mají příponu `_02`, `_03` atd. Počítadlo je místní, nezkoumá skutečný obsah adresáře stažených souborů.
+- **Earth Studio · KML**: samostatný export vlastních GPS dat celé jízdy (nikoli podle rozsahu videa), oddělené segmenty a nepřemostěné mezery, start/cíl a vybrané značky MIN/MAX/události s platnou polohou, názvem a případnou hodnotou/jednotkou. Vybrané značky se exportují i když je jejich zobrazení v Replay vypnuté. Časy začátku/konce segmentů i značek jsou v popisech KML v ISO UTC; nejde o animaci ani o synchronizaci kamery. Bez mapových snímků, klíčů, Mini, vzhledu grafických značek, grafů, kompletní telemetrie a časované animace; převýšení není použito k umístění trasy, KML je přichycen k terénu. Případné další zastávky nejsou automaticky detekovány.
+- Soubor se stáhne prohlížečem a ručně importuje jako KML overlay v [Google Earth Studio](https://earth.google.com/studio/), viz [oficiální návod](https://earth.google.com/studio/docs/advanced-features/overlays-and-kmls/). Kameru, délku průletu a průběh nastavíš tam. Vlastní GPS/GeoJSON/GPX zůstávají dostupné dosavadním exportem. KML není nativní projekt ESP. Přímý zápis na NAS ani automatické odesílání Googlu se neprovádí. Skutečný import a vykreslení KML (zejména čar a popisů) v Earth Studio zatím neověřeny.
+- Omezení exportu obrazových podkladů zůstávají původní (Google 3D a známé zakázané mapové zdroje). KML je nezávislé na vybraném mapovém podkladu a neobsahuje jejich obsah. Backend, párování, archiv a kamera View beze změny.
 
 ## 0.2.0 — vydání pro praktické testování
 

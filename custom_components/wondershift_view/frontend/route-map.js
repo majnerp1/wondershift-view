@@ -1,4 +1,4 @@
-import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.2.0";
+import {extremeStyle,extremeSvg} from "./extreme-markers.js?v=0.2.1";
 // Přehled a analýza sdílejí výpočet výřezu i mapové podklady.
 export function rideColor(id) {
   let hash = 0;

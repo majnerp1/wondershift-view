@@ -1,4 +1,4 @@
-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.2.0";
+import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.2.1";
 /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=v=>((v+180)%360+360)%360-180;

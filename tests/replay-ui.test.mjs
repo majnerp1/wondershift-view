@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {openReplay} from "../custom_components/wondershift_view/frontend/replay3d.js";
-const labels=[],scales=[],rects=[],frames=new Map(),storage={},maps=[];
+const labels=[],scales=[],rects=[],frames=new Map(),storage={},maps=[],downloads=[],blobs=[];
 let rafId=0;
 class Element{
   constructor(tag){this.tag=tag;this.children=[];this.style={};this.textContent="";this.value="";this.checked=false;this.selectedIndex=0;this.clientWidth=1000;this.clientHeight=600;this.width=1000;this.height=600;}
@@ -12,7 +12,7 @@ class Element{
   querySelector(selector){return walk(this).find(x=>selector==="button.ws-add"&&x.tag==="button"&&x.className==="ws-add");}
   getContext(){return {save(){},restore(){},translate(){},scale(x,y){scales.push([x,y]);},roundRect(){},closePath(){},clearRect(){},fillRect(...r){rects.push(r);},strokeRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},drawImage(){},measureText(x){return {width:x.length*7};},fillText(x){labels.push(x);}};}
   captureStream(){return {getVideoTracks:()=>[{requestFrame(){}}],getTracks:()=>[{stop(){}}]};}
-  click(){}
+  click(){if(this.download)downloads.push(this.download);}
 }
 const walk=n=>[n,...n.children.flatMap(walk)];
 globalThis.document={createElement:t=>new Element(t),head:new Element("head"),body:new Element("body")};
@@ -21,7 +21,13 @@ globalThis.ResizeObserver=class{observe(){}disconnect(){}};
 globalThis.requestAnimationFrame=f=>{frames.set(++rafId,f);return rafId;};
 globalThis.cancelAnimationFrame=i=>frames.delete(i);
 globalThis.devicePixelRatio=1;
-globalThis.MediaRecorder=class{static isTypeSupported(){return true;}state="inactive";start(){this.state="recording";}stop(){this.state="inactive";}};
+globalThis.MediaRecorder=class{
+ static isTypeSupported(){return true;}
+ constructor(_stream,{mimeType}){this.mimeType=mimeType;}
+ state="inactive";start(){this.state="recording";}
+ stop(){this.state="inactive";this.ondataavailable?.({data:new Blob(["test"],{type:this.mimeType})});this.onstop?.();}
+};
+globalThis.URL.createObjectURL=blob=>{blobs.push(blob);return "blob:test";};globalThis.URL.revokeObjectURL=()=>{};
 class MapDouble{
   constructor(){this.handlers={};this.sources={};this.canvas=new Element("canvas");maps.push(this);queueMicrotask(()=>this.handlers.load());}
   on(name,cb){this.handlers[name]=cb;}
@@ -78,6 +84,10 @@ assert.equal(video.disabled,false);
 byLabel("From (s)").value=90;byLabel("To (s)").value=100;
 video.onclick();assert.equal(video.textContent,"Finish export");
 video.onclick();assert.equal(video.textContent,"Export video");
+assert.match(downloads.at(-1),/^20261224_\d{6}_3D\.mp4$/);assert.match(blobs.at(-1).type,/^video\/mp4/);
+const fmt=elements().find(x=>x["aria-label"]==="Video format");fmt.value="webm";fmt.onchange();
+video.onclick();video.onclick();assert.match(downloads.at(-1),/_3D\.webm$/);assert.match(blobs.at(-1).type,/^video\/webm/);
+video.onclick();video.onclick();assert.match(downloads.at(-1),/_3D_02\.webm$/);
 close();assert.equal(parent.children.length,0);
 const again=await openReplay(parent,options);await new Promise(r=>setImmediate(r));
 assert.equal(elements().find(x=>x["aria-label"]==="Camera mode").value,"film");
@@ -100,7 +110,13 @@ const source=elements().find(x=>x.tag==="select"&&x.children.some(y=>y.textConte
 source.value="1";await source.onchange();
 const g=elements().find(x=>x instanceof GoogleMapDouble);
 assert.ok(g);
-assert.equal(elements().find(x=>x.tag==="button"&&x.textContent==="Export video").disabled,true);
+const googleVideo=elements().find(x=>x.tag==="button"&&x.textContent==="Export video");
+assert.equal(googleVideo.disabled,true);
+const before=downloads.length;googleVideo.onclick();assert.equal(downloads.length,before);
+const earthLink=elements().find(x=>x.tag==="a"&&x.textContent==="Open Earth Studio");assert.equal(earthLink.href,"https://earth.google.com/studio/");
+const earthButton=elements().find(x=>x.tag==="button"&&x.textContent==="Earth Studio · KML");assert.equal(earthButton.disabled,false);earthButton.onclick();
+assert.match(downloads.at(-1),/_ES\.kml$/);assert.equal(blobs.at(-1).type,"application/vnd.google-earth.kml+xml");
+const kml=await blobs.at(-1).text();assert.equal((kml.match(/<LineString>/g)||[]).length,2);assert.ok(!kml.includes("test-key"));assert.ok(kml.includes("90.0 km/h")||kml.includes("200 m"));
 elements().find(x=>x.tag==="button"&&x.textContent==="Smooth flyover").onclick();
 const seek=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
 const marker=()=>g.children.find(x=>x instanceof MarkerDouble&&x.zIndex===1000);

@@ -1,10 +1,69 @@
-import {groupedParameters} from "./analysis-layout.js?v=0.2.0";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.0";
-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.0";
-import {upgradedSportKey} from "./activity-labels.js?v=0.2.0";
+import {groupedParameters} from "./analysis-layout.js?v=0.2.1";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.1";
+import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.1";
+import {upgradedSportKey} from "./activity-labels.js?v=0.2.1";
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.2.0";
-import {mapSources} from "./view-settings.js?v=0.2.0";
+import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation} from "./replay-scenes.js?v=0.2.1";
+import {mapSources} from "./view-settings.js?v=0.2.1";
+// Export je výhradně lokální: soubor s GPS geometrií neobsahuje mapové snímky ani klíče.
+const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
+export function rideExportStem(start){
+  const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";
+  const pad=n=>String(n).padStart(2,"0");
+  return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+export function nextExportName(start,kind,ext,storage){
+  try{storage??=globalThis.localStorage;}catch{}
+  const base=rideExportStem(start)+"_"+kind, key=base+"."+ext;
+  let previous=0, saved={};
+  try{const parsed=JSON.parse(storage?.getItem(filenamePreference)||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))saved=parsed;previous=Number(saved[key])||0;}catch{}
+  const n=Math.max(exportCounts.get(key)||0,Number.isSafeInteger(previous)&&previous>0?previous:0)+1;
+  exportCounts.delete(key);exportCounts.set(key,n);while(exportCounts.size>128)exportCounts.delete(exportCounts.keys().next().value);
+  try{delete saved[key];saved[key]=n;storage?.setItem(filenamePreference,JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-128))));}catch{}
+  return base+(n>1?"_"+String(n).padStart(2,"0"):"")+"."+ext;
+}
+const mp4Types=["video/mp4;codecs=avc1.42E028","video/mp4;codecs=avc1","video/mp4"];
+const webmTypes=["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm"];
+export function videoMimeCandidates(Recorder,format="auto"){
+  const candidates=format==="mp4"?mp4Types:format==="webm"?webmTypes:[...mp4Types,...webmTypes];
+  return candidates.filter(m=>{try{return !!Recorder?.isTypeSupported?.(m);}catch{return false;}});
+}
+export function startVideoRecorder(Recorder,stream,format,options={}){
+  let error;
+  for(const mime of videoMimeCandidates(Recorder,format)){
+    let recorder;
+    try{recorder=new Recorder(stream,{mimeType:mime,videoBitsPerSecond:6000000});
+      options.prepare?.(recorder,mime);
+      recorder.start(250);return {recorder,mime};
+    }catch(e){error=e;if(recorder){recorder.onstop=null;recorder.ondataavailable=null;recorder.onerror=null;try{if(recorder.state!=="inactive")recorder.stop();}catch{}}}
+  }
+  throw error||Error("No supported video encoder");
+}
+export function videoExtension(mime){
+  const type=String(mime||"").split(";")[0].trim().toLowerCase();
+  return type==="video/mp4"?"mp4":type==="video/webm"?"webm":null;
+}
+export function earthStudioKml(segments,name="WonderShift",labels=["Start","Finish"],markers=[],start=NaN){
+  const escape=value=>String(value).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  const iso=seconds=>{const ms=start+seconds*1000;return Number.isFinite(seconds)&&Number.isFinite(ms)&&Math.abs(ms)<=8640000000000000?new Date(ms).toISOString():"";};
+  const description=value=>value?`<description>${escape(value)}</description>`:"";
+  const lines=[];
+  // Nepřemosťovat výpadky ani neplatnou polohu, nic nestahovat z mapy.
+  for(const segment of segments){let line=[];for(const [time,lon,lat] of segment){
+    if(Number.isFinite(lon)&&Number.isFinite(lat)&&Math.abs(lon)<=180&&Math.abs(lat)<=90)line.push({coord:`${lon},${lat}`,time});
+    else if(line.length){lines.push(line);line=[];}
+  }if(line.length)lines.push(line);}
+  if(!lines.length)return null;
+  const point=(label,coord,detail="")=>`<Placemark><name>${escape(label)}</name>${description(detail)}<Point><coordinates>${coord}</coordinates></Point></Placemark>`;
+  const paths=lines.map(line=>line.length<2?point(name,line[0].coord,iso(line[0].time)):`<Placemark>${description([iso(line[0].time),iso(line.at(-1).time)].filter(Boolean).join(" – "))}<styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${line.map(p=>p.coord).join(" ")}</coordinates></LineString></Placemark>`);
+  const extras=markers.filter(m=>Number.isFinite(m.coord?.[0])&&Number.isFinite(m.coord?.[1])&&Math.abs(m.coord[0])<=180&&Math.abs(m.coord[1])<=90).map(m=>point(m.label,m.coord.slice(0,2).join(","),iso(m.time)));
+  const first=lines[0][0],last=lines.at(-1).at(-1);
+  return ['<?xml version="1.0" encoding="UTF-8"?>','<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',`<name>${escape(name)}</name>`,description([iso(first.time),iso(last.time)].filter(Boolean).join(" – ")),'<Style id="route"><LineStyle><color>fff1bf04</color><width>5</width></LineStyle></Style>',...paths,point(labels[0],first.coord,iso(first.time)),point(labels[1],last.coord,iso(last.time)),...extras,'</Document></kml>'].join("\n");
+}
+function saveExport(blob,filename){
+  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=filename;
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
 const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
 const preference="wondershift-replay3d-v1";
 const terrainURL="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
@@ -356,28 +415,54 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
         map.addSource("route",{type:"geojson",data:geoLines(reveal.checked?[]:fullLines)});
         map.addLayer({id:"ws-route",type:"line",source:"route",paint:{"line-color":"#04bff1","line-width":5}});
         map.addSource("position",{type:"geojson",data:{type:"FeatureCollection",features:[]}});map.addLayer({id:"ws-position",type:"circle",source:"position",paint:{"circle-radius":7,"circle-color":"#ff8b23","circle-stroke-color":"#fff","circle-stroke-width":2}});
-        loaded=true;routeStamp=null;credit.textContent=terrainCredit;status.textContent="";video.disabled=!source.use_to_export||!window.MediaRecorder;draw();
+        loaded=true;routeStamp=null;credit.textContent=terrainCredit;status.textContent="";video.disabled=!source.use_to_export||!videoMimeCandidates(window.MediaRecorder,format.value).length;draw();
       });
     }catch(e){status.textContent=String(e.message||e);loaded=false;}
   };
   const exporter=el(root,"div");exporter.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center";
   const video=el(exporter,"button",t("Export videa","Export video"));video.disabled=true;
+  const format=el(exporter,"select");format.setAttribute("aria-label",t("Formát videa","Video format"));
+  for(const [v,label] of [["auto",t("Auto (MP4 / WebM)","Auto (MP4 / WebM)")],["mp4","MP4"],["webm","WebM"]]){
+    const option=el(format,"option",label);option.value=v;option.disabled=!videoMimeCandidates(window.MediaRecorder,v).length;
+  }
+  format.value="auto";
+  format.onchange=()=>{video.disabled=!map||!loaded||!sources[+selector.value].use_to_export||!videoMimeCandidates(window.MediaRecorder,format.value).length;};
   const size=el(exporter,"select");for(const v of [720,1080])el(size,"option",v+"p").value=String(v);
   const portrait=field(exporter,t("Na výšku","Portrait"),"checkbox",false);
   const fps=el(exporter,"select");for(const v of [25,30])el(fps,"option",v+" FPS").value=String(v);
   const from=field(exporter,t("Od (s)","From (s)"),"number",0),to=field(exporter,t("Do (s)","To (s)"),"number",duration);from.min=0;to.max=duration;
-  function finishRecord(){if(!recording)return;const r=recording;recording=null;playing=false;play.textContent=t("Přehrát","Play");if(r.recorder.state!=="inactive")r.recorder.stop();video.textContent=t("Export videa","Export video");selector.disabled=false;quality.disabled=false;slider.disabled=false;}
-  video.onclick=()=>{if(recording){finishRecord();return;}if(!map||!loaded||!sources[+selector.value].use_to_export)return;
+  const kml=el(exporter,"button",t("Earth Studio · KML","Earth Studio · KML"));
+  kml.title=t("Vlastní GPS trasa a vybrané značky celé jízdy, bez mapy a Mini","Own GPS route and selected markers for the entire ride, without map or Mini");
+  kml.disabled=!points.length;
+  const studio=el(exporter,"a",t("Otevřít Earth Studio","Open Earth Studio"));studio.href="https://earth.google.com/studio/";studio.target="_blank";studio.rel="noopener noreferrer";
+  const studioNote=el(root,"small",t("KML: celá vlastní GPS trasa, start/cíl a vybrané značky s hodnotami; časy v popisech. Bez časové animace, kamery, Mini, původního vzhledu značek a mapových snímků. Průlet nastavíš ručně v Earth Studio.","KML: entire own GPS route, start/finish and selected markers with values; timestamps in descriptions. No timed animation, camera, Mini, original marker styling or map imagery. Set up the flyover manually in Earth Studio."));
+  kml.onclick=()=>{try{
+    const selected=marks.filter(m=>m.key!=="@start"&&m.key!=="@finish").map(m=>{const v=badgeValue(m);return {coord:m.coord,time:m.time,label:markName(m.key)+(v?" · "+[v.number,v.unit].filter(Boolean).join(" "):"")};});
+    const xml=earthStudioKml(segments,rideExportStem(start),[t("Start","Start"),t("Cíl","Finish")],selected,start);if(!xml)return;
+    const filename=nextExportName(start,"ES","kml");saveExport(new Blob([xml],{type:"application/vnd.google-earth.kml+xml"}),filename);
+    status.textContent=t("KML vytvořeno: ","KML created: ")+filename;
+  }catch(e){status.textContent=t("KML nelze vytvořit: ","Cannot create KML: ")+String(e.message||e);}};
+  function finishRecord(){if(!recording)return;const r=recording;recording=null;playing=false;play.textContent=t("Přehrát","Play");if(r.recorder.state!=="inactive")r.recorder.stop();video.textContent=t("Export videa","Export video");selector.disabled=false;quality.disabled=false;slider.disabled=false;format.disabled=false;}
+  video.onclick=()=>{if(recording){finishRecord();return;}if(!map||!loaded||sources[+selector.value].type==="google"||!sources[+selector.value].use_to_export)return;
     const a=+from.value,b=+to.value;if(!(a>=0&&b>a&&b<=duration)){status.textContent=t("Neplatný časový rozsah.","Invalid range.");return;}
-    try{const c=document.createElement("canvas"),layer=document.createElement("canvas");const h=+size.value,w=Math.round(h*16/9);c.width=layer.width=portrait.checked?h:w;c.height=layer.height=portrait.checked?w:h;
+    let c,stream,record;
+    try{c=document.createElement("canvas");const layer=document.createElement("canvas");const h=+size.value,w=Math.round(h*16/9);c.width=layer.width=portrait.checked?h:w;c.height=layer.height=portrait.checked?w:h;
       c.style.cssText="position:fixed;left:-10000px;top:0;width:320px;height:auto;pointer-events:none";document.body.append(c);
-      const stream=c.captureStream(+fps.value);const mime=["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm"].find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error("WebM unavailable");
-      const recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000}),chunks=[];
-      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-      recorder.onstop=()=>{for(const tr of stream.getTracks())tr.stop();c.remove();const blob=new Blob(chunks,{type:mime});if(!blob.size){status.textContent=t("Export nevytvořil video (zkus jiný prohlížeč).","No video was encoded (try another browser).");return;}const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="WonderShift-3D-Replay.webm";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);status.textContent=t("Video vytvořeno","Video created");};
-      recorder.onerror=e=>{status.textContent=String(e.error||"Video error");finishRecord();};
-      recording={canvas:c,layer,recorder,stream,end:b,fps:+fps.value};at=a;routeStamp=null;resetCamera();draw();map.redraw();paintRecording(recording);recorder.start(250);playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");selector.disabled=true;quality.disabled=true;slider.disabled=true;status.textContent=t("Nahrávám v čase přehrávání…","Recording at playback speed…");
-    }catch(e){status.textContent=String(e.message||e);}
+      stream=c.captureStream(+fps.value);
+      record={canvas:c,layer,stream,end:b,fps:+fps.value};
+      at=a;routeStamp=null;resetCamera();draw();map.redraw();paintRecording(record);
+      const {recorder,mime}=startVideoRecorder(window.MediaRecorder,stream,format.value,{prepare:(candidate,requestedMime)=>{
+        const chunks=[];let failed=false;
+        candidate.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+        candidate.onstop=()=>{for(const tr of stream.getTracks())tr.stop();c.remove();if(failed)return;
+          const actual=chunks.find(x=>x.type)?.type||candidate.mimeType||requestedMime,ext=videoExtension(actual);
+          const blob=new Blob(chunks,{type:actual});if(!blob.size||!ext){status.textContent=t("Export nevytvořil video (zkus jiný prohlížeč).","No video was encoded (try another browser).");return;}
+          const filename=nextExportName(start,"3D",ext);saveExport(blob,filename);status.textContent=t("Video vytvořeno: ","Video created: ")+filename;};
+        candidate.onerror=e=>{failed=true;status.textContent=t("Chyba exportu: ","Export error: ")+String(e.error||"Video error");if(recording?.recorder===candidate)finishRecord();else{for(const tr of stream.getTracks())tr.stop();c.remove();}};
+      }});
+      recording={...record,recorder};playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");selector.disabled=true;quality.disabled=true;slider.disabled=true;format.disabled=true;status.textContent=t("Nahrávám v čase přehrávání… ","Recording at playback speed… ")+(videoExtension(recorder.mimeType||mime)||"").toUpperCase();
+    }catch(e){stream?.getTracks().forEach(tr=>tr.stop());c?.remove();status.textContent=t("Export videa není dostupný: ","Video export unavailable: ")+String(e.message||e);}
+
   };
   play.onclick=()=>{playing=!playing;if(playing&&at>=duration){at=0;resetCamera();}last=performance.now();play.textContent=playing?t("Pauza","Pause"):t("Přehrát","Play");if(!playing)draw();};
   slider.oninput=()=>{playing=false;routeStamp=null;resetCamera();at=+slider.value;play.textContent=t("Přehrát","Play");draw();};
