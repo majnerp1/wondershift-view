@@ -45,3 +45,9 @@ assert.equal(filmCamera({...opts,at:80,heading:1}).bearing,filmCamera({...opts,a
 assert.equal(cameraElevation([[0,100],[10,200]],5),150);
 assert.equal(cameraElevation([[0,100],[200,200]],50),null);
 console.log("PASS smooth camera turn, dateline, cinematic heading and elevation interpolation.");
+
+const {playbackRate}=await import("../custom_components/wondershift_view/frontend/replay-scenes.js");
+assert.equal(playbackRate("duration:120",3600),30);
+assert.equal(playbackRate("duration:120",30),.25);
+assert.equal(playbackRate("240",100),240);
+assert.equal(playbackRate("invalid",100),1);

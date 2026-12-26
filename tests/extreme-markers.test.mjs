@@ -35,12 +35,15 @@ const map={getSize:()=>({x:360,y:300}),latLngToContainerPoint:()=>({x:180,y:150}
 const Plugin=makePlugin(L,class{constructor(map){this.map=map;}});
 const plugin=new Plugin(map,"test",{extremeMarkers:[{lat:50,lon:14,style:high,value:{number:"305",unit:"m"},label:"max ALT"},{lat:50,lon:14,style:abs,label:"ABS"}]});
 plugin.renderMap();
-assert.equal(layers.length,6);
-assert.notEqual(layers[2].options.icon.iconAnchor[0],layers[5].options.icon.iconAnchor[0]);
-assert.equal(layers[2].tip.textContent,"max ALT");assert.equal(layers[2].options.icon.iconSize[1],62);assert.match(layers[2].options.icon.html,/305/);assert.equal(layers[5].options.icon.iconSize[1],36);
-assert.equal(layers[5].tip.textContent,"ABS");
-assert.deepEqual(layers[0].position.slice(0,2),[[180,150],[180,128]]);
-handlers["zoomend moveend resize"]();assert.equal(layers.length,12);assert.ok(layers.slice(0,6).every(m=>m.removed));
+const badges=layers.filter(m=>m.options.icon);
+assert.equal(badges.length,2);
+assert.notEqual(badges[0].options.icon.iconAnchor[0],badges[1].options.icon.iconAnchor[0]);
+assert.equal(badges[0].tip.textContent,"max ALT");assert.equal(badges[0].options.icon.iconSize[1],62);assert.match(badges[0].options.icon.html,/305/);assert.equal(badges[1].options.icon.iconSize[1],36);
+assert.equal(badges[1].tip.textContent,"ABS");
+assert.equal(layers.filter(m=>m.options.radius===2.5).length,2);
+assert.equal(layers.filter(m=>m.options.color==="#667680"&&Array.isArray(m.position[0])).length,5);
+const count=layers.length;
+handlers["zoomend moveend resize"]();assert.equal(layers.length,count*2);assert.ok(layers.slice(0,count).every(m=>m.removed));
 plugin.destroy();assert.ok(layers.every(m=>m.removed));
 console.log("PASS extrema styles, safe abbreviations, distinct colors, ABS event, min selection, Leaflet markers and cleanup.");
 

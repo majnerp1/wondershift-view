@@ -4,6 +4,8 @@ import {niceAxis,groupedParameters,parameterGroup} from "../custom_components/wo
 const items=[{x:140,y:150,w:36,h:62},{x:145,y:152,w:36,h:62},{x:150,y:155,w:36,h:36}];
 const positions=placeCallouts(items,400,300);
 assert.ok(positions.every(Boolean));
+assert.ok(positions.every(p=>p.leaderColor&&p.leaderPaths));
+assert.equal(positions.filter(p=>p.leaderPaths.length===3).length,1);
 for(let i=0;i<items.length;i++){
  const p=positions[i],m=items[i];
  assert.deepEqual(p.points[0],[m.x,m.y]);assert.equal(m.y-p.edge,22);
