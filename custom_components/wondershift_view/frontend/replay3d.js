@@ -1,28 +1,13 @@
-import {shareFile} from "./ride-export.js?v=0.2.3";
-import {groupedParameters} from "./analysis-layout.js?v=0.2.3";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.3";
-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds} from "./extreme-markers.js?v=0.2.3";
-import {upgradedSportKey} from "./activity-labels.js?v=0.2.3";
+import {nextExportName,rideExportStem,downloadOptions} from "./ride-export.js?v=0.2.4";
+import {groupedParameters} from "./analysis-layout.js?v=0.2.4";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.4";
+import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds} from "./extreme-markers.js?v=0.2.4";
+import {upgradedSportKey} from "./activity-labels.js?v=0.2.4";
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.3";
-import {mapSources} from "./view-settings.js?v=0.2.3";
+import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.4";
+import {mapSources} from "./view-settings.js?v=0.2.4";
 // Export je výhradně lokální: soubor s GPS geometrií neobsahuje mapové snímky ani klíče.
-const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
-export function rideExportStem(start){
-  const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";
-  const pad=n=>String(n).padStart(2,"0");
-  return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-}
-export function nextExportName(start,kind,ext,storage){
-  try{storage??=globalThis.localStorage;}catch{}
-  const base=rideExportStem(start)+"_"+kind, key=base+"."+ext;
-  let previous=0, saved={};
-  try{const parsed=JSON.parse(storage?.getItem(filenamePreference)||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))saved=parsed;previous=Number(saved[key])||0;}catch{}
-  const n=Math.max(exportCounts.get(key)||0,Number.isSafeInteger(previous)&&previous>0?previous:0)+1;
-  exportCounts.delete(key);exportCounts.set(key,n);while(exportCounts.size>128)exportCounts.delete(exportCounts.keys().next().value);
-  try{delete saved[key];saved[key]=n;storage?.setItem(filenamePreference,JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-128))));}catch{}
-  return base+(n>1?"_"+String(n).padStart(2,"0"):"")+"."+ext;
-}
+export {nextExportName,rideExportStem};
 const mp4Types=["video/mp4;codecs=avc1.42E028","video/mp4;codecs=avc1","video/mp4"];
 const webmTypes=["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm"];
 export function videoMimeCandidates(Recorder,format="auto"){
@@ -60,10 +45,6 @@ export function earthStudioKml(segments,name="WonderShift",labels=["Start","Fini
   const extras=markers.filter(m=>Number.isFinite(m.coord?.[0])&&Number.isFinite(m.coord?.[1])&&Math.abs(m.coord[0])<=180&&Math.abs(m.coord[1])<=90).map(m=>point(m.label,m.coord.slice(0,2).join(","),[iso(m.time),m.description].filter(Boolean).join(" · ")));
   const first=lines[0][0],last=lines.at(-1).at(-1);
   return ['<?xml version="1.0" encoding="UTF-8"?>','<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',`<name>${escape(name)}</name>`,description([iso(first.time),iso(last.time)].filter(Boolean).join(" – ")),'<Style id="route"><LineStyle><color>fff1bf04</color><width>5</width></LineStyle></Style>',...paths,point(labels[0],first.coord,iso(first.time)),point(labels[1],last.coord,iso(last.time)),...extras,'</Document></kml>'].join("\n");
-}
-function saveExport(blob,filename){
-  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=filename;
-  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)?.unref?.();
 }
 const el=(p,t,text)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;p.append(n);return n;};
 const preference="wondershift-replay3d-v1";
@@ -116,7 +97,7 @@ function rasterSource(s){
   }
   return {version:8,sources:{base:{type:"raster",tiles:[url],tileSize:256,attribution:String(s.attribution||"").replace(/<[^>]*>/g,"")}},layers:[{id:"base",type:"raster",source:"base"}]};
 }
-export async function openReplay(parent,{summary,samples,tracks,series,meta,events=[],settings,config,t,close}){
+export async function openReplay(parent,{summary,samples,tracks,series,meta,events=[],settings,config,hass,t,close}){
   let pref={};try{pref=JSON.parse(localStorage.getItem(preference)||"{}");}catch{}
   const root=el(parent,"section");root.style.cssText="position:fixed;inset:0;z-index:10000;background:var(--card-background-color,#141a22);display:flex;flex-direction:column;overflow:auto;padding:8px;box-sizing:border-box;color:var(--primary-text-color,#fff)";
   const bar=el(root,"div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center";
@@ -153,13 +134,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
   rate.value=String(pref.rate||10);if(!rate.value)rate.value="10";
   const speed=()=>recording?.rate??playbackRate(rate.value,duration);
   const status=el(root,"div");status.setAttribute("role","status");
-  const downloadResult=(blob,filename,message)=>{
-    saveExport(blob,filename);status.textContent=message+filename;
-    if(shareFile(blob,filename)){
-      const share=el(status,"button",t("Sdílet soubor","Share file"));
-      share.onclick=async()=>{try{await shareFile(blob,filename,true);}catch(e){if(e.name!=="AbortError")status.textContent=e.message;}};
-    }
-  };
+  const downloadResult=(blob,filename,message)=>downloadOptions(status,blob,filename,hass,t,message);
   const miniPanel=el(root,"details");el(miniPanel,"summary",t("Mini – vzhled a parametry","Mini – layout and parameters"));
   const keys=Object.keys(series).filter(k=>k!=="elevation"&&series[k]?.length&&typeof series[k][0]?.[1]==="number");
   const names=k=>meta[k]?.label||({speed_auto:t("Rychlost","Speed"),can:"CAN",gps:"GPS",height:t("Výška","Height"),elevation:t("Výška","Elevation"),rpm:"RPM"}[k]||k);
@@ -194,7 +169,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
   updateMarks();
   const save=()=>localStorage.setItem(preference,JSON.stringify({camera:camera.value,reveal:reveal.checked,finishOverview:finishOverview.checked,showHighlights:showHighlights.checked,highlightKeys:[...chosen],eventChoices:["lap","note"],source:sources[Number(selector.value)]?.name,follow:follow.checked,tilt:+tilt.value,zoom:+zoom.value,quality:quality.value,rate:rate.value,mini,showMini:showMini.checked}));
   let map=null,googleMap=null,googleApi=null,googleLines=[],googleMarkers=[],googlePosition=null,markerSignature="",routeStamp=null,sceneOverview=false,loaded=false,disposed=false,at=0,playing=false,frame=0,last=0,previousHeading=0,recording=null,generation=0;
-  let cameraState=null,cameraTime=0,lastGoogleDraw=-Infinity,googleLastView=null;
+  let cameraState=null,cameraTime=0,lastGoogleDraw=-Infinity,googleLastView=null,exportMapError=null;
   const resetCamera=()=>{cameraState=null;cameraTime=0;googleLastView=null;lastGoogleDraw=-Infinity;};
   const updateMini=()=>{
     miniPanel.querySelectorAll(".ws-minirow").forEach(n=>n.remove());
@@ -357,7 +332,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
     if(disposed)return;slider.value=String(at);clock.textContent=new Date(start+at*1000).toLocaleTimeString();
     const p=timePosition(points,at);
     sceneOverview=false;
-    const now=performance.now(),dt=cameraTime?(now-cameraTime)/1000:0;
+    const now=performance.now(),dt=cameraTime?Math.max(0,Math.min(1,(now-cameraTime)/1000)):0;
     cameraTime=now;
     // Google zvládá lépe souvislé změny kamery do 30 Hz, bez nové animace na každý snímek.
     const googleDue=!playing||now-lastGoogleDraw>=32;
@@ -398,13 +373,58 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
     drawOverlay(r.layer.getContext("2d"),c.width,c.height,true,{scale:scale*src.width/(stage.clientWidth||1),x:(src.width-sw)*scale/2,y:(src.height-sh)*scale/2});ctx.drawImage(r.layer,0,0);
     r.stream.getVideoTracks()[0]?.requestFrame?.();
   }
+  // Render only the real current viewport. No speculative tile requests.
+  // Pause MediaRecorder while missing tiles load so the exported timeline
+  // does not contain network waits or jump ahead in the ride.
+  function recordFrame(now,r){
+    if(now-(r.lastPaint??-Infinity)<1000/r.fps-1 && !r.waiting)return;
+    try{
+      if(exportMapError)throw Error(exportMapError);
+      if(!r.waiting){
+        if(playing){
+          const elapsed=Math.max(0,Math.min(1,(now-(r.lastPaint??last))/1000));
+          at=advanceReplay(r.mode,timeline,at,elapsed,r.from,r.end);
+          draw();
+        }
+        map.redraw();
+      }
+      if(exportMapError)throw Error(exportMapError);
+      const ready=typeof map.areTilesLoaded!=="function"||map.areTilesLoaded();
+      if(!ready){
+        if(!r.waiting){
+          r.waiting=true;r.waitStart=now;r.holds=(r.holds||0)+1;
+          if(r.recorder.state==="recording"&&r.recorder.pause)r.recorder.pause();
+          else throw Error(t("Enkodér neumí bezpečně čekat na mapu.","Encoder cannot safely wait for map."));
+        }
+        if(now-r.waitStart>=15000)throw Error(t("Mapa se nedonačetla. Export zrušen; zkus menší přiblížení nebo nižší rychlost.","Map did not load. Export cancelled; try lower zoom or slower playback."));
+        status.textContent=t("Čekám na mapu · ","Waiting for map · ")+Math.round((at-r.from)/(r.end-r.from)*100)+" %";
+        return;
+      }
+      if(r.waiting){
+        if(r.recorder.state==="paused"){r.recorder.resume();return;}
+        if(r.recorder.state!=="recording")return;
+        r.waiting=false;cameraTime=now;map.redraw();
+        if(map.areTilesLoaded&&!map.areTilesLoaded()){r.waiting=true;r.waitStart=now;r.recorder.pause();return;}
+      }
+      r.lastPaint=now;
+      paintRecording(r);
+      status.textContent=t("Nahrávám · ","Recording · ")+Math.round((at-r.from)/(r.end-r.from)*100)+" %";
+      if(at>=r.end){
+        if(finishOverview.checked&&follow.checked&&r.end>=duration){
+          playing=false;r.holdUntil??=now+1800;if(now>=r.holdUntil)finishRecord();
+        }else finishRecord();
+      }
+    }catch(e){r.discard=true;finishRecord();status.textContent=String(e.message||e);}
+  }
   function tick(now){
     if(disposed)return;
-    const wasPlaying=playing;
-    if(playing){at=advanceReplay(recording?.mode??rate.value,timeline,at,Math.min(1,(now-last)/1000),recording?.from??0,recording?.end??duration);if(at>=duration){playing=false;play.textContent=t("Přehrát","Play");}}
-    last=now;if(wasPlaying)draw();
-    if(recording&&map&&loaded&&now-(recording.lastPaint??-Infinity)>=1000/recording.fps-1){try{recording.lastPaint=now;map.redraw();paintRecording(recording);if(at>=recording.end){if(finishOverview.checked&&follow.checked&&recording.end>=duration){playing=false;recording.holdUntil??=now+1800;if(now>=recording.holdUntil)finishRecord();}else finishRecord();}}catch(e){status.textContent=e.message;finishRecord();}}
-    frame=requestAnimationFrame(tick);
+    if(recording&&map&&loaded)recordFrame(now,recording);
+    else if(playing&&!preparing){
+      at=advanceReplay(rate.value,timeline,at,Math.max(0,Math.min(1,(now-last)/1000)),0,duration);
+      if(at>=duration){playing=false;play.textContent=t("Přehrát","Play");}
+      draw();
+    }
+    last=now;frame=requestAnimationFrame(tick);
   }
   const load=async()=>{const token=++generation;loaded=false;map?.remove();map=null;googleMap=null;googleApi=null;googleLines=[];googleMarkers=[];googlePosition=null;markerSignature="";routeStamp=null;resetCamera();host.replaceChildren();video.disabled=true;const source=sources[+selector.value];credit.textContent="";status.textContent=t("Načítám mapu…","Loading map…");save();
     try{
@@ -422,7 +442,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
       const lib=await libre();if(disposed||token!==generation)return;
       map=new lib.Map({container:host,style:source.type==="vector"?"https://tiles.openfreemap.org/styles/liberty":rasterSource(source),center:p.slice(0,2),zoom:+zoom.value,pitch:+tilt.value,canvasContextAttributes:{preserveDrawingBuffer:true,antialias:quality.value==="high"},pixelRatio:quality.value==="low"?1:Math.min(devicePixelRatio||1,2),attributionControl:true});
       map.addControl(new lib.NavigationControl(),"top-right");
-      map.on("error",event=>{if(token===generation)status.textContent=String(event.error?.message||"Map error");});
+      map.on("error",event=>{if(token===generation){const msg=String(event.error?.message||"Map error");status.textContent=msg;if(preparing||recording)exportMapError=t("Chyba mapy při exportu: ","Map error during export: ")+msg;}});
       map.on("dragstart",()=>{follow.checked=false;sceneOverview=false;save();updateGoogleMarks();});
       map.on("render",()=>{if(loaded&&showHighlights.checked&&!disposed)drawOverlay(overlay.getContext("2d"),overlay.width,overlay.height);});
       map.on("load",()=>{if(token!==generation||disposed)return;
@@ -456,40 +476,51 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
     const xml=earthStudioKml(segments,rideExportStem(start),[t("Start","Start"),t("Cíl","Finish")],selected,start);if(!xml)return;
     const filename=nextExportName(start,"ES","kml");downloadResult(new Blob([xml],{type:"application/vnd.google-earth.kml+xml"}),filename,t("KML vytvořeno: ","KML created: "));
   }catch(e){status.textContent=t("KML nelze vytvořit: ","Cannot create KML: ")+String(e.message||e);}};
-  function finishRecord(){if(!recording)return;const r=recording;recording=null;playing=false;play.textContent=t("Přehrát","Play");if(r.recorder.state!=="inactive")r.recorder.stop();video.textContent=t("Export videa","Export video");selector.disabled=false;quality.disabled=false;slider.disabled=false;format.disabled=false;rate.disabled=false;}
-  let preparing=false;
+  let preparing=false,lockedControls=null;
+  function lockExportControls(lock){
+    if(lock&&!lockedControls){
+      const fields=[selector,quality,slider,format,rate,play,camera,follow,preset,tilt,zoom,size,portrait,fps,from,to,reveal,finishOverview,showHighlights,showMini];
+      lockedControls=fields.map(n=>[n,n.disabled]);fields.forEach(n=>n.disabled=true);
+    }else if(!lock&&lockedControls){for(const [n,was] of lockedControls)n.disabled=was;lockedControls=null;}
+  }
+  function finishRecord(){
+    if(!recording)return;const r=recording;recording=null;playing=false;
+    play.textContent=t("Přehrát","Play");if(r.recorder.state!=="inactive")r.recorder.stop();
+    video.textContent=t("Export videa","Export video");lockExportControls(false);
+  }
   video.onclick=async()=>{if(preparing)return;if(recording){finishRecord();return;}if(!map||!loaded||sources[+selector.value].type==="google"||!sources[+selector.value].use_to_export)return;
     const a=+from.value,b=+to.value;if(!(a>=0&&b>a&&b<=duration)){status.textContent=t("Neplatný časový rozsah.","Invalid range.");return;}
-    let c,stream,record;
+    let c,stream,record;exportMapError=null;
     // Nejdříve skutečně zobraz startovní scénu; stahování dlaždic řídí výhradně MapLibre.
     if(map.areTilesLoaded){
-      preparing=true;video.disabled=true;const original=map,token=generation;
+      preparing=true;video.disabled=true;lockExportControls(true);const original=map,token=generation;
       try{
-        playing=false;play.textContent=t("Přehrát","Play");at=a;routeStamp=null;resetCamera();draw();
+        playing=false;play.textContent=t("Přehrát","Play");at=a;routeStamp=null;resetCamera();draw();original.redraw();
         status.textContent=t("Čekám na mapu…","Waiting for map…");
         const deadline=performance.now()+8000;
-        while(!original.areTilesLoaded()&&performance.now()<deadline&&!disposed&&token===generation)
+        while(!original.areTilesLoaded()&&performance.now()<deadline&&!disposed&&token===generation&&!exportMapError)
           await new Promise(resolve=>setTimeout(resolve,100));
         if(disposed||token!==generation)return;
+        if(exportMapError)throw Error(exportMapError);
         if(!original.areTilesLoaded()){status.textContent=t("Mapa není načtená. Zkus export znovu po načtení.","Map not loaded. Retry export when ready.");return;}
-      }catch(e){status.textContent=t("Mapa není připravena: ","Map not ready: ")+String(e.message||e);return;}finally{preparing=false;if(!disposed&&token===generation)video.disabled=false;}
+      }catch(e){status.textContent=t("Mapa není připravena: ","Map not ready: ")+String(e.message||e);return;}finally{preparing=false;lockExportControls(false);if(!disposed&&token===generation)video.disabled=false;}
     }
     try{c=document.createElement("canvas");const layer=document.createElement("canvas");const h=+size.value,w=Math.round(h*16/9);c.width=layer.width=portrait.checked?h:w;c.height=layer.height=portrait.checked?w:h;
       c.style.cssText="position:fixed;left:-10000px;top:0;width:320px;height:auto;pointer-events:none";document.body.append(c);
       stream=c.captureStream(+fps.value);
       record={canvas:c,layer,stream,from:a,end:b,fps:+fps.value,mode:rate.value,rate:playbackRate(rate.value,b-a)};
-      at=a;routeStamp=null;resetCamera();draw();map.redraw();paintRecording(record);
+      if(!map.areTilesLoaded){at=a;routeStamp=null;resetCamera();draw();}map.redraw();paintRecording(record);
       const {recorder,mime}=startVideoRecorder(window.MediaRecorder,stream,format.value,{prepare:(candidate,requestedMime)=>{
         const chunks=[];let failed=false;
         candidate.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-        candidate.onstop=()=>{for(const tr of stream.getTracks())tr.stop();c.remove();if(failed)return;
+        candidate.onstop=()=>{for(const tr of stream.getTracks())tr.stop();c.remove();if(failed||record.discard)return;
           const actual=chunks.find(x=>x.type)?.type||candidate.mimeType||requestedMime,ext=videoExtension(actual);
           const blob=new Blob(chunks,{type:actual});if(!blob.size||!ext){status.textContent=t("Export nevytvořil video (zkus jiný prohlížeč).","No video was encoded (try another browser).");return;}
           const filename=nextExportName(start,"3D",ext);downloadResult(blob,filename,t("Video vytvořeno: ","Video created: "));};
         candidate.onerror=e=>{failed=true;status.textContent=t("Chyba exportu: ","Export error: ")+String(e.error||"Video error");if(recording?.recorder===candidate)finishRecord();else{for(const tr of stream.getTracks())tr.stop();c.remove();}};
       }});
-      recording={...record,recorder};playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");selector.disabled=true;quality.disabled=true;slider.disabled=true;format.disabled=true;rate.disabled=true;status.textContent=t("Nahrávám v čase přehrávání… ","Recording at playback speed… ")+(videoExtension(recorder.mimeType||mime)||"").toUpperCase();
-    }catch(e){stream?.getTracks().forEach(tr=>tr.stop());c?.remove();status.textContent=t("Export videa není dostupný: ","Video export unavailable: ")+String(e.message||e);}
+      record.recorder=recorder;recording=record;playing=true;last=performance.now();play.textContent=t("Pauza","Pause");video.textContent=t("Dokončit export","Finish export");lockExportControls(true);status.textContent=t("Nahrávám v čase přehrávání… ","Recording at playback speed… ")+(videoExtension(recorder.mimeType||mime)||"").toUpperCase();
+    }catch(e){lockExportControls(false);stream?.getTracks().forEach(tr=>tr.stop());c?.remove();status.textContent=t("Export videa není dostupný: ","Video export unavailable: ")+String(e.message||e);}
 
   };
   play.onclick=()=>{playing=!playing;if(playing&&at>=duration){at=0;resetCamera();}last=performance.now();play.textContent=playing?t("Pauza","Pause"):t("Přehrát","Play");if(!playing)draw();};

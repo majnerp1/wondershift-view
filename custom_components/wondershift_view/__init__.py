@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
 
 from .archive import Archive, read_ride
+from .export_download import ExportDownload
 from . import live_recovery
 from .vehicle_profiles import validate
 from .map_sources import validate_maps
@@ -37,6 +38,7 @@ async def async_setup(hass, config):
     version = integration.manifest["version"]
     add_extra_js_url(hass, f"/wondershift-view/wondershift-view-card.js?v={version}")
     add_extra_js_url(hass, f"/wondershift-view/wondershift-dashboard.js?v={version}")
+    hass.http.register_view(ExportDownload(hass))
     websocket_api.async_register_command(hass, async_routes)
     websocket_api.async_register_command(hass, async_edit_ride)
     websocket_api.async_register_command(hass, async_live_recovery)
