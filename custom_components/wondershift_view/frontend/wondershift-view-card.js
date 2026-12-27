@@ -1,11 +1,11 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.3";
-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.2.3";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds} from "./extreme-markers.js?v=0.2.3";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.3";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.3";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.3";
-import { download, shareFile, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.3";
-import { rideColor } from "./route-map.js?v=0.2.3";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.4";
+import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.2.4";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds} from "./extreme-markers.js?v=0.2.4";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.4";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.4";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.4";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.4";
+import { rideColor } from "./route-map.js?v=0.2.4";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -177,7 +177,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.3", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.2.4", import.meta.url).href,
             options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -480,8 +480,7 @@ class WonderShiftViewCard extends HTMLElement {
       try {
         const pdf = await exportRoutePdf(map.exportBase, tracks, [],
           [`${count} ${this.t("zobrazených jízd","displayed rides")}`, this.display(distance, "km")], Number(printDetail.value), true, this.t("cs-CZ","en-US"));
-        download(pdf, `${this.dateKey(new Date())}_kniha-jizd_mapa-a4.pdf`);
-        printStatus.textContent = "";
+        downloadOptions(printStatus,pdf,nextExportName(Date.now(),"BOOK_A4","pdf"),this._hass,(a,b)=>this.t(a,b));
       } catch (error) {
         console.warn("WonderShift View: export přehledu", error);
         printStatus.textContent = this.t("Mapu se nepodařilo vytvořit.","Could not create the map.");
@@ -1030,7 +1029,7 @@ class WonderShiftViewCard extends HTMLElement {
     const samples = this.state.attributes.route_points || [];
     if(summary.has_timestamps && samples.some(p=>p[2])){
       const open=this.element(this.body,"button","3D Replay");
-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.2.3");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>eventKinds.includes(m.properties.kind)),settings:this.settings,config:this.config,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.2.4");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>eventKinds.includes(m.properties.kind)),settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
     }
     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),true,()=>drawMap());
     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
@@ -1079,17 +1078,8 @@ class WonderShiftViewCard extends HTMLElement {
               : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
                 includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [], Boolean(map.exportLiveTiles), this.t("cs-CZ","en-US"))
                 : exportTrack(format, tracks, samples, title,markers.filter(m=>eventKinds.includes(m.properties.kind)));
-            const startedAt = summary.start_at ? new Date(summary.start_at) : null;
-            const prefix = startedAt && Number.isFinite(startedAt.getTime())
-              ? `${this.dateKey(startedAt)}_` : "";
-            const name = report ? `${prefix}${mapOnly ? "zaznam-trasy_mapa-a4" : "zaznam-trasy"}` : title.replace(/[^\w.-]/g, "_");
-            const filename=`${name}.${mapOnly ? "pdf" : format}`;
-            download(blob,filename);
-            status.textContent=filename;
-            if(shareFile(blob,filename,false)){
-              const share=this.element(status,"button",this.t("Sdílet soubor","Share file"));
-              share.onclick=async()=>{try{await shareFile(blob,filename,true);}catch(e){if(e.name!=="AbortError")status.textContent=e.message;}};
-            }
+            const filename=nextExportName(Date.parse(summary.start_at),mapOnly?"MAP_A4":report?"REPORT":"RIDE",mapOnly?"pdf":format);
+            downloadOptions(status,blob,filename,this._hass,(a,b)=>this.t(a,b));
           } catch (error) {
             console.warn("WonderShift View: export", error);
             status.textContent = this.t("Soubor se nepodařilo vytvořit.","Could not create file.");

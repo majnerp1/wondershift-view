@@ -1,5 +1,21 @@
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.3";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.3";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.4";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.4";
+const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
+export function rideExportStem(start){
+  const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";
+  const pad=n=>String(n).padStart(2,"0");
+  return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+export function nextExportName(start,kind,ext,storage){
+  try{storage??=globalThis.localStorage;}catch{}
+  const base=rideExportStem(start)+"_"+kind, key=base+"."+ext;
+  let previous=0, saved={};
+  try{const parsed=JSON.parse(storage?.getItem(filenamePreference)||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))saved=parsed;previous=Number(saved[key])||0;}catch{}
+  const n=Math.max(exportCounts.get(key)||0,Number.isSafeInteger(previous)&&previous>0?previous:0)+1;
+  exportCounts.delete(key);exportCounts.set(key,n);while(exportCounts.size>128)exportCounts.delete(exportCounts.keys().next().value);
+  try{delete saved[key];saved[key]=n;storage?.setItem(filenamePreference,JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-128))));}catch{}
+  return base+(n>1?"_"+String(n).padStart(2,"0"):"")+"."+ext;
+}
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -21,6 +37,55 @@ export function shareFile(blob,filename,send=false){
     return send?navigator.share({files:[file]}):true;
   }catch(e){if(send)throw e;return false;}
 }
+// Save locally first. Explicit alternatives remain available if a WebView
+// discards the filename. The HA route is optional, same-origin and authenticated.
+const stagingPath="/api/wondershift_view/export_download";
+export const maxStagedBytes=256*1024*1024;
+export async function namedHaDownload(hass,blob,filename,origin=globalThis.location?.origin){
+  if(!hass?.user?.is_admin||typeof hass.fetchWithAuth!=="function"||!origin||blob.size>maxStagedBytes||!blob.size)
+    throw Error("Named HA download unavailable");
+  const response=await hass.fetchWithAuth(stagingPath+"?filename="+encodeURIComponent(filename),{
+    method:"POST",body:blob,headers:{"Content-Type":blob.type.split(";")[0].trim()}});
+  if(!response.ok)throw Error("HTTP "+response.status);
+  const {path}=await response.json();
+  if(typeof path!=="string"||!/^\/api\/wondershift_view\/export_download\/[0-9a-f]{32}$/.test(path))throw Error("Invalid download path");
+  const signed=await hass.callWS({type:"auth/sign_path",path,expires:60});
+  const url=new URL(signed.path,origin);
+  if(url.origin!==origin||url.pathname!==path||!url.searchParams.has("authSig"))throw Error("Invalid signed download path");
+  return url.href;
+}
+export function downloadOptions(status,blob,filename,hass,t,message=""){
+  const action=(label,fn)=>{const b=document.createElement("button");b.textContent=label;b.onclick=fn;status.append(b);return b;};
+  download(blob,filename);status.textContent=message+filename+" ";
+  const feedback=document.createElement("span");feedback.setAttribute("role","status");
+  action(t("Stáhnout znovu","Download again"),()=>download(blob,filename));
+  status.append(feedback);
+  if(typeof globalThis.showSaveFilePicker==="function"){
+    action(t("Uložit jako…","Save as…"),async()=>{try{
+      const handle=await globalThis.showSaveFilePicker({suggestedName:filename});
+      const writer=await handle.createWritable();await writer.write(blob);await writer.close();
+      feedback.textContent=t("Uloženo.","Saved.");
+    }catch(e){if(e.name!=="AbortError")feedback.textContent=t("Uložení není dostupné.","Save unavailable.");}});
+  }
+  if(shareFile(blob,filename)){
+    action(t("Sdílet soubor","Share file"),async()=>{try{await shareFile(blob,filename,true);}catch(e){if(e.name!=="AbortError")feedback.textContent=t("Sdílení není dostupné.","Share unavailable.");}});
+  }
+  if(hass?.user?.is_admin&&typeof hass.fetchWithAuth==="function"&&blob.size>0&&blob.size<=maxStagedBytes){
+    const ha=action(t("Stáhnout přes HA","Download via HA"),async()=>{
+      ha.disabled=true;feedback.textContent=t("Připravuji dočasné stažení…","Preparing temporary download…");
+      try{
+        const url=await namedHaDownload(hass,blob,filename);
+        // Real HTTP attachment rather than a blob: URL. No access token in the URL.
+        const a=document.createElement("a");a.href=url;a.download=filename;a.rel="noreferrer";
+        document.body.append(a);a.click();a.remove();
+        feedback.textContent=t("Stažení připraveno.","Download ready.");
+      }catch{feedback.textContent=t("Stažení přes HA není dostupné. Zkus běžné stažení nebo sdílení.","HA download unavailable. Try normal download or share.");}
+      finally{ha.disabled=false;}
+    });
+    ha.title=t("Volitelné pro Android: soubor se dočasně uloží ve vlastním HA (max. 5 minut), ne do archivu. Limit 256 MB.","Optional for Android: temporary file on your own HA (max 5 min), not in archive. 256 MB limit.");
+  }
+}
+
 export function exportTrack(format, tracks, samples, title, events=[]) {
   const index = new Map();
   for (const sample of samples) {

@@ -494,3 +494,8 @@ JPG a první strana PDF mají nad mapou záhlaví WonderShift s logem a datem vy
 View načte GPX a GeoJSON z kořene archivu, ze stávajících ročních složek a z pojmenovaných kategorií, například `rides/Moto`, `rides/Kolo` či `rides/Pěšky`. V kategoriích lze soubory uložit přímo nebo do roční podsložky, například `rides/Moto/2026`. Výběr kategorie v Knize jízd se vytvoří podle načtených souborů. Prohlížeč si pamatuje poslední zvolenou kategorii. Pokud v archivu chybí, zobrazí všechny kategorie.
 
 Volba **Bez časových značek** zobrazí trasy bez časů ve vzorcích, včetně souborů s datem uvedeným jen v názvu. Původní archiv lze používat zároveň s novými kategoriemi. Uložené úpravy odkazují na cestu zdrojového souboru v archivu. Přesun zdrojových souborů tyto odkazy nepřepisuje.
+
+### Export 0.2.4
+Video export waits for the currently displayed map during recording (MapLibre sources permitted for export only). While tiles load, the ride time and recording pause; a persistent map problem cancels the recording. No map tiles are prefetched beyond normal map-engine requests. Google 3D restrictions are unchanged.
+
+If Android ignores the file name of a browser-generated download, choose **Download via HA** (administrator, up to 256 MB). The optional action uploads the already generated export only to your own Home Assistant; an authenticated HTTP attachment supplies the original file name and type. Temporary storage is outside the ride archive, limited to two files and expires after five minutes. The download link is signed for 60 seconds. Normal browser download, retry, Save as and share remain available as supported by the browser. Actual filename handling in Android HA must still be verified.

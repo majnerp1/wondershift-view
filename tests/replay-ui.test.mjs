@@ -160,3 +160,31 @@ const missing=await openReplay(parent,{...options,series:{height:options.series.
 assert.equal(elements().filter(x=>x.className==="ws-minirow").length,1);
 assert.ok(JSON.parse(storage["wondershift-replay3d-v1"]).mini.some(m=>m.key==="speed_auto"));
 missing();
+
+// Slow network: advance to the next visible scene, freeze and pause encoding
+// until it loads, resume without a timeline jump; fail on persistent missing tiles.
+storage["wondershift-replay3d-v1"]=JSON.stringify({source:"OpenFreeMap",rate:"1",camera:"follow",follow:true});
+const slowClose=await openReplay(parent,options);await new Promise(r=>setImmediate(r));
+const slowMap=maps.at(-1);let tiles=true;
+slowMap.areTilesLoaded=()=>tiles;
+const originalRecorder=window.MediaRecorder;let currentRecorder;
+window.MediaRecorder=class extends originalRecorder{
+ constructor(...args){super(...args);currentRecorder=this;this.pauses=0;this.resumes=0;}
+ pause(){this.pauses++;this.state="paused";}
+ resume(){this.resumes++;this.state="recording";}
+};
+const slowVideo=elements().find(x=>x.tag==="button"&&x.textContent==="Export video");
+elements().find(x=>x.tag==="select"&&x.children.some(y=>y.textContent==="25 FPS")).value="25";
+elements().find(x=>x.tag==="select"&&x.children.some(y=>y.textContent==="720p")).value="720";
+const slowSlider=elements().find(x=>x.tag==="input"&&x.type==="range"&&x.max===100);
+const nextFrame=now=>{const [key,cb]=Array.from(frames.entries()).at(-1);frames.delete(key);cb(now);};
+await slowVideo.onclick();
+let now=performance.now()+50;nextFrame(now);
+tiles=false;nextFrame(now+=50);const frozen=Number(slowSlider.value);assert.equal(currentRecorder.pauses,1);
+nextFrame(now+=3000);assert.equal(Number(slowSlider.value),frozen);
+tiles=true;nextFrame(now+=50);nextFrame(now+=50);assert.equal(currentRecorder.resumes,1);assert.equal(Number(slowSlider.value),frozen);
+nextFrame(now+=50);assert.ok(Number(slowSlider.value)>frozen&&Number(slowSlider.value)<frozen+.2);
+tiles=false;nextFrame(now+=50);const oldCount=downloads.length;
+nextFrame(now+=16000);assert.equal(downloads.length,oldCount);assert.equal(slowVideo.textContent,"Export video");
+slowClose();window.MediaRecorder=originalRecorder;
+console.log("PASS export waits for visible tiles, no time jump, timeout discards incomplete video.");

@@ -48,3 +48,16 @@ const geo=JSON.parse(await exportTrack("geojson",[],[],"ride",[note]).text());
 assert.deepEqual(geo.features,[note]);
 const gpx=await exportTrack("gpx",[],[],"ride",[note]).text();
 assert.match(gpx,/<wpt lat="50" lon="14">/);assert.match(gpx,/Tank &amp; &lt;oběd&gt;/);
+const {namedHaDownload}=await import("../custom_components/wondershift_view/frontend/ride-export.js");
+const path="/api/wondershift_view/export_download/"+"ab".repeat(16);
+const stageBlob=new Blob(["{}"],{type:"application/geo+json"});
+const call=[];
+const hass={user:{is_admin:true},fetchWithAuth:async (url,options)=>{
+ call.push([url,options]);return {ok:true,json:async()=>({path})};
+},callWS:async v=>{call.push(v);return {path:path+"?authSig=example"};}};
+assert.equal(await namedHaDownload(hass,stageBlob,"20261227_181800_RIDE.geojson","https://ha.example"),"https://ha.example"+path+"?authSig=example");
+assert.equal(call[0][1].body,stageBlob);
+assert.equal(call[0][1].headers["Content-Type"],"application/geo+json");
+assert.deepEqual(call[1],{type:"auth/sign_path",path,expires:60});
+await assert.rejects(namedHaDownload({...hass,callWS:async()=>({path:"https://other.example"+path+"?authSig=example"})},stageBlob,"x.geojson","https://ha.example"));
+await assert.rejects(namedHaDownload({...hass,user:{is_admin:false}},stageBlob,"x.geojson","https://ha.example"));
