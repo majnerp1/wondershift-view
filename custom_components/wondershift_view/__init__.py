@@ -63,10 +63,15 @@ async def async_routes(hass, connection, msg):
 
 @websocket_api.websocket_command({
     vol.Required("type"): "wondershift_view/edit_ride",
-    vol.Required("action"): vol.In(("tracks", "preview", "save", "split", "undo")),
+    vol.Required("action"): vol.In(("tracks", "preview", "save", "split", "undo", "note", "note_delete")),
     vol.Optional("ride", default=""): str,
     vol.Optional("name", default=""): vol.All(str, vol.Length(max=200)),
     vol.Optional("edit_id", default=""): str,
+    vol.Optional("segment", default=1): int,
+    vol.Optional("point", default=1): int,
+    vol.Optional("label", default=""): vol.All(str,vol.Length(max=16)),
+    vol.Optional("text", default=""): vol.All(str,vol.Length(max=300)),
+    vol.Optional("note_id", default=""): str,
     vol.Optional("parts", default=list): vol.All(
         [{vol.Required("ride"): str, vol.Required("segment"): int,
           vol.Required("start"): int, vol.Required("end"): int}], vol.Length(max=500)),
@@ -89,6 +94,14 @@ async def async_edit_ride(hass, connection, msg):
         try:
             if action == "tracks":
                 result = await execute(archive.editor_tracks, msg["ride"])
+            elif action in ("note","note_delete"):
+                if action=="note_delete" and not msg["note_id"]:raise ValueError("Missing note ID")
+                await execute(archive.save_note,msg["ride"],msg["segment"],msg["point"],msg["label"],msg["text"],msg["note_id"] if action=="note_delete" else "")
+                key=runtime.selected.native_value
+                if key:
+                    detail=await execute(archive.detail,key)
+                    runtime.selected.update(key,detail)
+                result=True
             elif action == "preview":
                 result = await execute(archive.compose, msg["parts"])
             else:

@@ -103,7 +103,13 @@ export function linksPanel(parent,hass,ride,rides,refresh,t){
   box.ontoggle=async()=>{
     if(!box.open||loaded)return;loaded=true;
     try{
-      const data=await settingsRequest(hass),spec=data.links?.[ride.id]||{sources:[],position:"auto"};
+      const data=await settingsRequest(hass),inherited=rides.find(r=>r.id===ride.id)?.inherited_links;
+      if(inherited&&!data.links?.[ride.id]){
+        el(content,"div",t("Propojení převzato z původní jízdy; používá pouze časový rozsah tohoto úseku.","Links inherited from the original ride, limited to this segment's time range."));
+        for(const row of inherited.sources)el(content,"div",row.id+" · "+row.offset+" s");
+        return;
+      }
+      const spec=data.links?.[ride.id]||{sources:[],position:"auto"};
       const start=Date.parse(ride.start_at),end=start+ride.duration_s*1000;
       const candidates=rides.filter(r=>r.id!==ride.id&&r.start_at&&r.duration_s&&((Date.parse(r.start_at)<end&&Date.parse(r.start_at)+r.duration_s*1000>start)||spec.sources.some(s=>s.id===r.id)));
       const rows=[];

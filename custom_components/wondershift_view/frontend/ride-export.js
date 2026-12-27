@@ -1,5 +1,5 @@
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.2";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.2";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.3";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.3";
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -8,10 +8,20 @@ export function download(blob, filename) {
   document.body.append(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000)?.unref?.();
 }
 
-export function exportTrack(format, tracks, samples, title) {
+// Android WebView nemusí respektovat download atribut. Nativní sdílení
+// nabízí původní jméno a MIME bez přepisování koncovky nebo obcházení HA.
+export function shareFile(blob,filename,send=false){
+  try{
+    if(typeof File==="undefined"||!globalThis.navigator?.canShare||!navigator.share)return false;
+    const file=new File([blob],filename,{type:blob.type});
+    if(!navigator.canShare({files:[file]}))return false;
+    return send?navigator.share({files:[file]}):true;
+  }catch(e){if(send)throw e;return false;}
+}
+export function exportTrack(format, tracks, samples, title, events=[]) {
   const index = new Map();
   for (const sample of samples) {
     const key = `${sample[0]},${sample[1]}`;
@@ -26,9 +36,13 @@ export function exportTrack(format, tracks, samples, title) {
         moto: {SPEED_KMH: can}, gps: {gps_speed_mps: gps == null ? null : gps / 3.6}},
         geometry: {type: "Point", coordinates: elevation == null ? [lon, lat] : [lon, lat, elevation]}});
     }
-    return new Blob([JSON.stringify({type: "FeatureCollection", features})], {type: "application/geo+json"});
+    return new Blob([JSON.stringify({type: "FeatureCollection", features:[...features,...events]})], {type: "application/geo+json"});
   }
   const escape = value => String(value).replace(/[&<>]/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"})[char]);
+  const waypoints=events.filter(e=>e.geometry?.coordinates?.slice(0,2).every(Number.isFinite)).map(e=>{
+    const [lon,lat]=e.geometry.coordinates,p=e.properties;
+    return `<wpt lat="${lat}" lon="${lon}">${p.Čas?`<time>${escape(p.Čas)}</time>`:""}<name>${escape(p.Název||p.kind)}</name>${p.Poznámka?`<desc>${escape(p.Poznámka)}</desc>`:""}<type>${escape(p.kind)}</type></wpt>`;
+  });
   const segments = tracks.map(({points}) => "<trkseg>" + points.map(([lon, lat]) => {
     const series = index.get(`${lon},${lat}`);
     const [, , time, can, gps, elevation] = series?.samples[series.next++] || [];
@@ -39,7 +53,7 @@ export function exportTrack(format, tracks, samples, title) {
   }).join("") + "</trkseg>");
   return new Blob(['<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="WonderShift View" xmlns="http://www.topografix.com/GPX/1/1" xmlns:ws="urn:wondershift:track:1">',
-    `<trk><name>${escape(title)}</name>`, ...segments, "</trk></gpx>"], {type: "application/gpx+xml"});
+    ...waypoints,`<trk><name>${escape(title)}</name>`, ...segments, "</trk></gpx>"], {type: "application/gpx+xml"});
 }
 
 function loadImage(url, timeout = 2500) {

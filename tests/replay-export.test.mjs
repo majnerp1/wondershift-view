@@ -42,3 +42,9 @@ const invalid=earthStudioKml([[[0,14,50],[1,14.1,50.1],[2,999,50],[3,15,51],[4,1
 assert.equal((invalid.match(/<LineString>/g)||[]).length,2);
 assert.ok(!invalid.includes("999"));
 console.log("PASS export filenames, encoder negotiation/fallback, MIME extensions, KML route separation and no external content.");
+const {exportTrack}=await import("../custom_components/wondershift_view/frontend/ride-export.js");
+const note={type:"Feature",geometry:{type:"Point",coordinates:[14,50]},properties:{kind:"note",Název:"Tank & <oběd>",Poznámka:"Test",Čas:"2026-01-01T10:00:00Z"}};
+const geo=JSON.parse(await exportTrack("geojson",[],[],"ride",[note]).text());
+assert.deepEqual(geo.features,[note]);
+const gpx=await exportTrack("gpx",[],[],"ride",[note]).text();
+assert.match(gpx,/<wpt lat="50" lon="14">/);assert.match(gpx,/Tank &amp; &lt;oběd&gt;/);

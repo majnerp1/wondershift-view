@@ -1,4 +1,4 @@
-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.2.2";
+import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.2.3";
 /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=v=>((v+180)%360+360)%360-180;
@@ -113,10 +113,57 @@ export function cameraElevation(series,at){
 /** Přepočet rychlosti pro konkrétní časový rozsah. Čas telemetrie zůstává původní. */
 export function playbackRate(value,duration){
   const v=String(value);
-  if(v.startsWith("duration:")){
-    const seconds=Number(v.slice(9));
+  if(v.startsWith("duration:")||v.startsWith("linear:")){
+    const seconds=Number(v.split(":")[1]);
     if(Number.isFinite(seconds)&&seconds>0&&Number.isFinite(duration)&&duration>0)return duration/seconds;
   }
   const n=Number(v);
   return Number.isFinite(n)&&n>0?n:1;
+}
+
+
+// Kumulativní skutečná vzdálenost po časovaných GPS segmentech.
+// Přes GPS výpadek nic nepřemosťujeme; zastávka nemá délku.
+export function distanceTimeline(segments){
+  const nodes=[];let total=0;
+  for(const segment of segments){
+    for(let i=0;i<segment.length;i++){
+      const p=segment[i],a=segment[i-1];
+      if(a&&p[0]>a[0]){
+        const rad=Math.PI/180,dy=(p[2]-a[2])*rad,dx=wrap(p[1]-a[1])*rad;
+        const h=Math.sin(dy/2)**2+Math.cos(a[2]*rad)*Math.cos(p[2]*rad)*Math.sin(dx/2)**2;
+        const meters=12742000*Math.asin(Math.sqrt(clamp(h,0,1)));
+        if(meters>=.5)total+=meters;
+      }
+      nodes.push([p[0],total]);
+    }
+  }
+  const lookup=(key,value)=>{
+    let lo=0,hi=nodes.length;
+    while(lo<hi){const m=(lo+hi)>>1;if(nodes[m][key]<=value)lo=m+1;else hi=m;}
+    return lo;
+  };
+  const atDistance=t=>{
+    if(!nodes.length)return 0;
+    const i=lookup(0,t),a=nodes[Math.max(0,i-1)],b=nodes[Math.min(nodes.length-1,i)];
+    return b[0]>a[0]?mix(a[1],b[1],clamp((t-a[0])/(b[0]-a[0]),0,1)):a[1];
+  };
+  const atTime=d=>{
+    if(!nodes.length)return 0;
+    const i=lookup(1,d),a=nodes[Math.max(0,i-1)],b=nodes[Math.min(nodes.length-1,i)];
+    return b[1]>a[1]?mix(a[0],b[0],clamp((d-a[1])/(b[1]-a[1]),0,1)):a[0];
+  };
+  return {atDistance,atTime,total};
+}
+export function advanceReplay(mode,timeline,at,elapsed,from,to){
+  if(elapsed<=0)return at;
+  if(String(mode).startsWith("linear:")&&timeline){
+    const seconds=Number(String(mode).slice(7)),low=timeline.atDistance(from),high=timeline.atDistance(to);
+    if(seconds>0&&high>low){
+      const target=timeline.atDistance(at)+(high-low)*elapsed/seconds;
+      if(target>=high-1e-8)return to;
+      return clamp(timeline.atTime(target),at,to);
+    }
+  }
+  return Math.min(to,at+elapsed*playbackRate(mode,to-from));
 }

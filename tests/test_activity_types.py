@@ -23,6 +23,9 @@ class Reader:
            Frame("record",timestamp=now,position_lat=int(50/180*2**31),position_long=int(14/180*2**31),heart_rate=110,unknown_135=50,enhanced_altitude=200),
            Frame("record",timestamp=now.replace(second=1),heart_rate=120,enhanced_altitude=210),
            Frame("record",timestamp=now.replace(second=2),position_lat=int(50.001/180*2**31),position_long=int(14.001/180*2**31),heart_rate=130,enhanced_altitude=220),
+           Frame("lap",timestamp=now.replace(second=1),lap_trigger="manual"),
+           Frame("lap",timestamp=now.replace(second=2),lap_trigger="distance"),
+           Frame("lap",timestamp=now.replace(second=20),lap_trigger="manual"),
            Frame("session",sport="cycling",sub_sport="generic")])
     def __exit__(self,*args):pass
 
@@ -60,6 +63,9 @@ class ActivityTests(unittest.TestCase):
             root=Path(work);p=root/"a.fit";p.write_bytes(b"fixture")
             d=read_ride(p,timezone.utc,detail=True)
             self.assertEqual(d["summary"]["activity_types"],["Kolo"])
+            laps=[m for m in d["map_geojson"]["features"] if m["properties"]["kind"]=="lap"]
+            self.assertEqual(len(laps),1)
+            self.assertEqual(laps[0]["properties"]["Čas"],"2026-01-01T00:00:01+00:00")
             self.assertEqual(d["parameter_series"]["fit:heart_rate"],[[0,110],[1,120],[2,130]])
             self.assertEqual(d["parameters"]["fit:heart_rate"]["label"],"Heart rate · FIT")
             self.assertEqual(d["parameters"]["fit:unknown_135"]["label"],"Unknown field 135 · FIT")
