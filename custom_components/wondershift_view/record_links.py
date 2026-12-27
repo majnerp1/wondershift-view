@@ -1,5 +1,5 @@
 """Nedestruktivní časové propojení. Originály a statistiky zůstávají oddělené."""
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 from copy import deepcopy
 
@@ -20,6 +20,7 @@ def validate_links(raw,rides,previous=None):
                                        for row in spec.get("sources",[])))}
     active={key:spec for key,spec in raw.items() if key not in dormant}
     result=dict(dormant);used=set()
+    reserved={row["id"] for r in rides for row in r.get("inherited_links",{}).get("sources",[])}
     for primary,spec in active.items():
         if primary not in ids or not isinstance(spec,dict):raise ValueError("Unknown primary")
         a=seconds(ids[primary].get("start_at"));duration=ids[primary].get("duration_s")
@@ -27,7 +28,7 @@ def validate_links(raw,rides,previous=None):
         rows=[]
         for row in spec.get("sources",[]):
             key=row["id"];offset=float(row.get("offset",0))
-            if key not in ids or key==primary or key in used or key in active or not math.isfinite(offset) or abs(offset)>86400:raise ValueError("Invalid or duplicate link")
+            if key not in ids or key==primary or key in used or key in reserved or key in active or not math.isfinite(offset) or abs(offset)>86400:raise ValueError("Invalid or duplicate link")
             b=seconds(ids[key].get("start_at"));length=ids[key].get("duration_s")
             if b is None or not length or b+offset>a+duration or b+offset+length<a:raise ValueError("No time overlap")
             rows.append({"id":key,"offset":offset});used.add(key)
@@ -47,7 +48,7 @@ def combine(main,others,spec):
     start=seconds(main["summary"].get("start_at"));duration=main["summary"].get("duration_s")
     if start is None or not duration:return main
     meta=main["parameters"];series=main["parameter_series"];position=spec.get("position","auto")
-    sources=[];selected=None
+    sources=[];selected=None;linked_events=[]
     choices=spec.get("parameters",{})
     has_main_position=any(seconds(row[2]) is not None for row in main["route_points"])
     for source,detail in others:
@@ -56,6 +57,12 @@ def combine(main,others,spec):
         shift=origin+source["offset"]-start
         key=source["id"];name=key.split("/")[-1]
         sources.append(key)
+        for marker in detail["map_geojson"]["features"]:
+            props=marker["properties"]
+            if props.get("kind") not in ("lap","note"):continue
+            at=seconds(props.get("Čas"))
+            if at is not None and 0<=at+source["offset"]-start<=duration:
+                linked_events.append((at+source["offset"]-start,props))
         for param,points in detail["parameter_series"].items():
             values=[[t+shift,v] for t,v in points if 0<=t+shift<=duration]
             if not values:continue
@@ -68,7 +75,6 @@ def combine(main,others,spec):
                 meta[param]={**info,"label":info["label"]+" · "+name};series[param]=values
         if key==position or (position=="auto" and not has_main_position and selected is None):
             points=[]
-            from datetime import timezone
             for row in detail["route_points"]:
                 at=seconds(row[2])
                 if at is None or not 0<=at+source["offset"]-start<=duration:continue
@@ -97,6 +103,12 @@ def combine(main,others,spec):
     times=[x[0] for x in timed]
     if times:
         from .archive import feature
+        for at,props in linked_events:
+            i=bisect_left(times,at)
+            j=min((max(0,i-1),min(len(times)-1,i)),key=lambda j:abs(times[j]-at))
+            if abs(times[j]-at)<=5:
+                fields={k:v for k,v in props.items() if k not in ("kind","Čas")}
+                main["map_geojson"]["features"].append(feature(props["kind"],timed[j][1],Čas=datetime.fromtimestamp(start+at,timezone.utc).isoformat(),**fields))
         for param,values in series.items():
             if not param.startswith("linked:"):continue
             numeric=[p for p in values if isinstance(p[1],(int,float))]

@@ -102,6 +102,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
     identity = RideIdentity()
     activity = {}
     segments, samples, elevation = [], [], []
+    embedded_events=[]
     elevation_km = 0.0
     extrema = {}
     route_points = []
@@ -150,6 +151,10 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
                     profile, previous = [], None
                 for line in ([coords] if geom["type"] == "LineString" else coords):
                     segments.append([p for coord in line if (p := point(coord))])
+            elif props.get("kind") in ("lap","note"):
+                coord=point(coords)
+                if coord and detail:
+                    embedded_events.append(feature(props["kind"],coord,**{k:props[k] for k in ("Název","Hodnota","Poznámka","Čas") if k in props}))
             elif props.get("kind") == "sample" or geom.get("type") == "Point":
                 coord = point(coords)
                 samples.append((timestamp(props.get("time")), coord, props))
@@ -270,6 +275,10 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
             route_points.append([*coord, time.isoformat() if time else None, speed, speed_gps, props.get("_route_height")])
             if props.get("_editor_point"):
                 route_points[-1].append(props["_editor_point"])
+        if coord and not props.get("_telemetry_only"):
+            for lap in props.get("_manual_laps",[]):
+                if isinstance(lap,str) and timestamp(lap) and start and start<=timestamp(lap)<=max(times):
+                    markers.append(feature("lap",coord,Název="LAP",Čas=lap))
         observe("speed_can", speed, coord)
         observe("speed_gps", speed_gps, coord)
         for key, val in zip(charts, (speed, speed_gps, rpm)):
@@ -347,7 +356,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
             Čas=time.isoformat() if time else None))
     # Časové řady a katalog jsou pouze v detailu, nikoli v katalogu jízd.
     tracks = [feature("track", line) for line in segments if len(line) >= 2]
-    return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers},
+    return {"summary": summary, "map_geojson": {"type": "FeatureCollection", "features": tracks + markers + embedded_events},
             "charts": charts, "route_points": route_points,
             "parameters": parameter_meta, "parameter_series": dict(parameter_series)}
 
@@ -461,12 +470,47 @@ class Archive:
         for ride in rides:
             ride.pop("bridge_macs", None)
         valid_ids={r["id"] for r in rides}
-        parents={x["id"]:k for k,spec in self.links.items() if k in valid_ids and all(x["id"] in valid_ids for x in spec["sources"]) for x in spec["sources"]}
+        effective={k:spec for k,spec in self.links.items() if k in valid_ids}
+        for ride in rides:
+            if ride.get("edit_id") and ride["id"] not in effective:
+                output=next(o for o in edits[ride["edit_id"]]["outputs"] if o["id"]==ride["id"])
+                spec=self.inherited_link(output,ride,original)
+                if spec:
+                    effective[ride["id"]]=spec
+                    ride["inherited_links"]=spec
+        parents=defaultdict(list)
+        for k,spec in effective.items():
+            for x in spec["sources"]:
+                if x["id"] in valid_ids:parents[x["id"]].append(k)
         for ride in rides:
             parent=parents.get(ride["id"])
-            if parent:ride["linked_to"]=parent
+            if parent:ride["linked_to"]=parent[0];ride["linked_parents"]=parent
         return sorted(rides, key=lambda ride: (timestamp(ride["start_at"]).timestamp()
                       if ride["start_at"] else float("-inf"), ride["id"]), reverse=True)
+
+    def inherited_link(self, output, summary, catalog):
+        """Dědění pouze pro výřez jednoho originálu, s časovým překryvem.
+        Výběr i korekce času zůstávají v původním pravidle; Undo je bez migrace."""
+        from .record_links import seconds
+        origins={p["ride"] for p in output["parts"]}
+        if len(origins)!=1:return None
+        parent=next(iter(origins))
+        spec=self.links.get(parent)
+        if not spec:return None
+        a=seconds(summary.get("start_at"));length=summary.get("duration_s")
+        if a is None or not length:return None
+        rows=[]
+        for row in spec["sources"]:
+            src=catalog.get(row["id"])
+            if not src or row["id"]==parent:continue
+            b=seconds(src.get("start_at"));span=src.get("duration_s")
+            if b is not None and span and b+row["offset"]<=a+length and b+row["offset"]+span>=a:
+                rows.append(dict(row))
+        if not rows:return None
+        allowed={"auto","main",*(r["id"] for r in rows)}
+        return {"sources":rows,"position":spec.get("position","auto") if spec.get("position","auto") in allowed else "auto",
+                "parameters":{k:v if v in allowed else "auto" for k,v in spec.get("parameters",{}).items()},
+                "inherited_from":parent}
 
     def ride_path(self, key):
         with self.connect() as db:
@@ -482,6 +526,10 @@ class Archive:
         from .record_links import combine
         main=self.raw_detail(key)
         spec=self.links.get(key)
+        if key.startswith("edit-") and spec is None:
+            ride=next((r for r in self.list() if r["id"]==key),{})
+            spec=ride.get("inherited_links")
+            if spec:main["inherited_links"]=spec
         if spec:
             others=[]
             for source in spec["sources"]:
@@ -491,6 +539,56 @@ class Archive:
         return main
 
     def raw_detail(self, key):
+        detail=self.source_detail(key)
+        notes=self.read_notes()
+        indexed=defaultdict(list)
+        for source,items in notes.items():
+            for n in items:indexed[(source,n["segment"],n["point"])].append(n)
+        found=[]
+        for row in detail["route_points"]:
+            if len(row)<7:continue
+            source,segment,index=row[6]
+            source=source or key
+            for note in indexed.get((source,segment,index),[]):
+                if note["segment"]==segment and note["point"]==index and note["coord"]==row[:2] and note["time"]==row[2]:
+                    found.append({**note,"source":source})
+                    detail["map_geojson"]["features"].append(feature("note",row[:2],Název=note["label"],Hodnota=note["label"],Poznámka=note["text"],Čas=row[2]))
+        detail["ride_notes"]=found
+        return detail
+
+    def read_notes(self):
+        try:
+            data=json.loads((self.root/"wondershift-notes.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:return {}
+        if data.get("version")!=1 or not isinstance(data.get("notes"),dict):raise ValueError("Invalid notes")
+        return data["notes"]
+
+    def save_note(self,key,segment,point_index,label,text="",note_id=""):
+        """Poznámka je doplněk View, nikdy zápis do FIT/GPX/GeoJSON."""
+        detail=self.source_detail(key);notes=self.read_notes()
+        if note_id:
+            # Smazat lze jen poznámku patřící do skutečně zobrazené jízdy.
+            current=next((n for n in self.raw_detail(key)["ride_notes"] if n["id"]==note_id),None)
+            if current is None:raise ValueError("Unknown note")
+            notes[current["source"]]=[n for n in notes[current["source"]] if n["id"]!=note_id]
+        else:
+            label=label.strip();text=text.strip()
+            if not label or len(label)>16 or len(text)>300:raise ValueError("Invalid note text")
+            matches=[r for r in detail["route_points"] if len(r)>6 and r[6][1:]==[segment,point_index]]
+            if len(matches)!=1:raise ValueError("Unknown or ambiguous route point")
+            row=matches[0];source=row[6][0] or key
+            notes.setdefault(source,[]).append({"id":uuid4().hex,"segment":segment,"point":point_index,
+                "coord":row[:2],"time":row[2],"label":label,"text":text})
+        temp=None
+        try:
+            with NamedTemporaryFile(mode="w",encoding="utf-8",dir=self.root,prefix=".wondershift-notes-",delete=False) as target:
+                temp=Path(target.name);json.dump({"version":1,"notes":notes},target,ensure_ascii=False,allow_nan=False)
+                target.flush();os.fsync(target.fileno())
+            temp.replace(self.root/"wondershift-notes.json")
+        finally:
+            if temp is not None:temp.unlink(missing_ok=True)
+
+    def source_detail(self, key):
         if key.startswith("edit-"):
             for edit in self.read_edits().values():
                 for output in edit["outputs"]:

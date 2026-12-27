@@ -1,8 +1,18 @@
-# WonderShift View 0.2.2
+# WonderShift View 0.2.3
 
 WonderShift View je nezávislá komunitní integrace pro Home Assistant. Vznikla jako kniha jízd pro záznamy z motocyklu pořízené systémem WonderShift.
 
 Stejnou kartu lze použít i pro vlastní archiv souborů GPX, GeoJSON a FIT. Trasy můžeš procházet podle období a kategorie, zobrazit na mapě, upravovat a exportovat. Podle dostupných dat karta ukáže také grafy rychlosti a nadmořské výšky. Z mapy lze vytvořit samostatné PDF formátu A4 pro tisk.
+
+## 0.2.3 — dokončení praktických úprav
+- Rozdělené úseky jedné jízdy dědí původní propojení časovaných záznamů, posun a volbu zdrojů, jen při časovém překryvu. Propojení je odvozené, nemění originální nastavení; úpravu lze vrátit. Zděděné pravidlo je v UI pouze pro čtení.
+- Přehrávání podle vzdálenosti s cílem 1/2/5 min (2D, 3D a povolený export videa): používá kumulativní délku GPS segmentů, zastávky bez pohybu přeskakuje a synchronizuje původní čas telemetrie. Drobné posuny pod 0,5 m nezapočítává. Bez GPS vzdálenosti přejde na časovaný režim.
+- Ruční LAP jen při explicitním FIT lap_trigger=manual; GPS vzorek do 5 s. Automatické a neznámé události neznačíme. Poznámku lze doplnit k bodu nebo vybrat bod u LAP. Krátká značka (16 znaků), volitelný text (300 znaků), odstranění; fialové značky v mapách, GPX/GeoJSON a KML. Ukládají se jako doplněk View v wondershift-notes.json vedle wondershift-edits.json, původní soubory se nemění. Při rozdělení zůstávají u původního bodu. V případě nejednoznačného bodu ukládání odmítne.
+- Export videa MapLibre před spuštěním počká nejvýše 8 s na načtení právě zobrazené startovní scény. Neprovádí stahování dlaždic předem ani zvláštní offline cache. V průběhu používá normální načítání mapy; Google export zůstává zakázán.
+- Export zachovává skutečný MIME a název, prodlužuje dostupnost dočasného odkazu a nabídne volbu Sdílet soubor, pokud ji prohlížeč pro daný soubor podporuje. Android HA WebView může stále přidělit vlastní název; zobrazuje se zamýšlený název.
+- Reálný FIT s ručním LAP, skutečný HA/Android a WebGL export je potřeba ověřit v provozu.
+
+**English:** Inherited timed links for split rides; distance-based playback; explicit FIT manual LAP events and non-destructive point notes; initial viewport readiness for permissible video export; optional native file sharing and filename feedback.
 
 ## 0.2.2 — praktické doladění přehrávání a map
 - 2D i 3D: rychlosti až 240×, případně časovaný průlet za 1, 2 nebo 5 minut. Video respektuje zvolený časový rozsah. Závěrečný celkový pohled může přidat krátkou pauzu.

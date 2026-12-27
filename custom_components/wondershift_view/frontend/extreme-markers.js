@@ -2,7 +2,8 @@
 export const extremeKind=k=>/^(min|max)_/.test(String(k));
 export const eventColor="#7c3aed";
 export const eventKey=k=>/(?:^|:)abs_intervention$/i.test(k);
-export const customMarkerKind=k=>extremeKind(k)||k==="abs";
+export const eventKinds=["abs","lap","note"];
+export const customMarkerKind=k=>extremeKind(k)||eventKinds.includes(k);
 export const extremeColor=(edge)=>edge==="min"?"#2563eb":"#b45309";
 const known={speed:"SPD",speedauto:"SPD",speedkmh:"SPD",speedgps:"GPS",gps:"GPS",speedcan:"CAN",can:"CAN",
   height:"ALT",elevation:"ALT",altitude:"ALT",gpsalt:"ALT",rpm:"RPM",lean:"LEAN",leandeg:"LEAN",
@@ -20,7 +21,7 @@ export function abbreviation(key){
   return (words.length>1?words.map(w=>w[0]).join(""):norm).toUpperCase().slice(0,5)||"PAR";
 }
 export function extremeStyle(kind){
-  if(kind==="abs")return {edge:"event",color:eventColor,short:"ABS",triangle:""};
+  if(eventKinds.includes(kind))return {edge:"event",color:eventColor,short:kind.toUpperCase(),triangle:""};
   if(!extremeKind(kind))return null;
   const edge=kind.startsWith("min_")?"min":"max";
   return {edge,color:extremeColor(edge),short:abbreviation(kind),triangle:edge==="min"?"▼":"▲"};
@@ -31,6 +32,7 @@ const textSize=short=>short.length<=3?14:short.length===4?11.8:10;
 const escapeText=value=>String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 // Hodnota a jednotka z existujícího detailu; bez odhadování chybějících dat.
 export function markerValue(properties){
+  if(properties?.kind==="note")return {number:String(properties.Hodnota||properties.Název||"").slice(0,16),unit:""};
   if(!extremeKind(properties?.kind))return null;
   if(properties.Úhel_deg!=null&&Number.isFinite(Number(properties.Úhel_deg)))return {number:String(properties.Úhel_deg),unit:"°"};
   const match=String(properties.Hodnota??"").trim().match(/^([−+-]?[\d]+(?:[.,]\d+)?(?:[eE][+-]?\d+)?)\s*(.*)$/);
@@ -39,7 +41,7 @@ export function markerValue(properties){
 export function badgeHeight(value){return markerSize+(value?valueHeight:0);}
 export function extremeSvg(style,value=null,stem=0){
   const {edge,color,short}=style,min=edge==="min",event=edge==="event";
-  if(event)value=null;
+  if(event&&style.short!=="NOTE")value=null;
   const triangle=event?"":`<path d="${min?"M15 27 L21 27 L18 31 Z":"M15 9 L21 9 L18 5 Z"}" fill="${color}"/>`;
   const width=short.length>=3?` textLength="${Math.min(25,short.length*8)}" lengthAdjust="spacingAndGlyphs"`:"";
   const height=badgeHeight(value);
@@ -51,7 +53,7 @@ export function extremeSvg(style,value=null,stem=0){
 }
 export function paintExtreme(ctx,x,y,style,size=markerSize,value=null){
   const min=style.edge==="min",event=style.edge==="event";
-  if(event)value=null;
+  if(event&&style.short!=="NOTE")value=null;
   ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/36,size/36);
   ctx.fillStyle="#fff";ctx.strokeStyle=style.color;ctx.lineWidth=1.5;
   ctx.beginPath();ctx.arc(18,18,16.8,0,Math.PI*2);ctx.fill();ctx.stroke();

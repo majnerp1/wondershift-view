@@ -5,7 +5,7 @@ from .activity_types import summary_of
 
 def fit_geojson(source):
     import fitdecode
-    rows=[]
+    rows=[];manual_laps=[]
     sports=[];sub_sports=[];fallback=[];fallback_sub=[]
     try:
         with fitdecode.FitReader(source, check_crc=fitdecode.CrcCheck.RAISE, error_handling=fitdecode.ErrorHandling.RAISE) as reader:
@@ -20,6 +20,11 @@ def fit_geojson(source):
                 if frame.name in ("session","sport"):
                     target,subtarget=(sports,sub_sports) if frame.name=="session" else (fallback,fallback_sub)
                     target.append(value("sport"));subtarget.append(value("sub_sport"))
+                # Jen explicitní ruční LAP; automatický a nerozpoznaný trigger ignorovat.
+                if frame.name=="lap" and value("lap_trigger")=="manual":
+                    at=value("timestamp")
+                    if isinstance(at,datetime):
+                        manual_laps.append(at if at.tzinfo else at.replace(tzinfo=timezone.utc))
                 if frame.name!="record":continue
                 t=value("timestamp")
                 if not isinstance(t,datetime): continue
@@ -47,6 +52,17 @@ def fit_geojson(source):
     if not rows:raise ValueError("FIT has no timed records")
     # Keep separate track segments if the recorder has a genuine break.
     rows.sort(key=lambda r:r["properties"]["time"])
+    # LAP navážeme na skutečný nejbližší GPS vzorek, maximálně 5 sekund.
+    from bisect import bisect_left
+    fixes=[r for r in rows if r.get("geometry")]
+    times=[datetime.fromisoformat(r["properties"]["time"]).timestamp() for r in fixes]
+    for at in sorted(set(manual_laps)):
+        i=bisect_left(times,at.timestamp())
+        choices=[j for j in (i-1,i) if 0<=j<len(times)]
+        if choices:
+            j=min(choices,key=lambda j:abs(times[j]-at.timestamp()))
+            if abs(times[j]-at.timestamp())<=5:
+                fixes[j]["properties"].setdefault("_manual_laps",[]).append(at.isoformat())
     segments=[];line=[];last=None
     for row in rows:
         at=datetime.fromisoformat(row["properties"]["time"])

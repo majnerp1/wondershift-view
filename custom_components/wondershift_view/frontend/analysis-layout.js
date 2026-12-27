@@ -3,7 +3,7 @@
 export function parameterGroup(key){
   key=String(key).replace(/^@min:/,"").replace(/^(min|max)_param:/,"");
   if(["start","finish","@start","@finish"].includes(key))return "route";
-  if(["abs","@event:abs"].includes(key))return "events";
+  if(["abs","lap","note","@event:abs","@event:lap","@event:note"].includes(key))return "events";
   if(/^(min|max)_/.test(key)){
     key=key.replace(/^(min|max)_/,"");
     if(key==="speed_can")key="can";
