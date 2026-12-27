@@ -1,11 +1,11 @@
-import {nextExportName,rideExportStem,downloadOptions} from "./ride-export.js?v=0.2.4";
-import {groupedParameters} from "./analysis-layout.js?v=0.2.4";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.4";
-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds} from "./extreme-markers.js?v=0.2.4";
-import {upgradedSportKey} from "./activity-labels.js?v=0.2.4";
+import {nextExportName,rideExportStem,downloadOptions} from "./ride-export.js?v=0.2.5";
+import {groupedParameters} from "./analysis-layout.js?v=0.2.5";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.5";
+import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds} from "./extreme-markers.js?v=0.2.5";
+import {upgradedSportKey} from "./activity-labels.js?v=0.2.5";
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.4";
-import {mapSources} from "./view-settings.js?v=0.2.4";
+import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.5";
+import {mapSources} from "./view-settings.js?v=0.2.5";
 // Export je výhradně lokální: soubor s GPS geometrií neobsahuje mapové snímky ani klíče.
 export {nextExportName,rideExportStem};
 const mp4Types=["video/mp4;codecs=avc1.42E028","video/mp4;codecs=avc1","video/mp4"];

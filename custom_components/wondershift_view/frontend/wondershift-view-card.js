@@ -1,11 +1,11 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.4";
-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.2.4";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds} from "./extreme-markers.js?v=0.2.4";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.4";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.4";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.4";
-import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.4";
-import { rideColor } from "./route-map.js?v=0.2.4";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.5";
+import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.2.5";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds} from "./extreme-markers.js?v=0.2.5";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.5";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.5";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.5";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.5";
+import { rideColor } from "./route-map.js?v=0.2.5";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -13,6 +13,8 @@ const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Mont
 class WonderShiftViewCard extends HTMLElement {
   t(cs,en) { return (this._hass?.language || this._hass?.locale?.language || "cs").startsWith("cs") ? cs : en; }
   setConfig(config) {
+    this.disposeReplays();
+    this.pendingReplayRefresh=false;this.pendingSettingsRefresh=false;
     this.config = config;
     if (!this.shadowRoot) this.attachShadow({mode: "open"});
     this.seen = false;
@@ -177,7 +179,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.4", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.2.5", import.meta.url).href,
             options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }] : [])],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -242,13 +244,63 @@ class WonderShiftViewCard extends HTMLElement {
       if(key===this.onlineKey)return;this.onlineKey=key;
       this.body.replaceChildren();const host=this.element(this.body,"div");this.renderMap(host,[],points);return;
     }
-    if(!this.settingsRequested){this.settingsRequested=true;settingsRequest(hass).then(data=>{this.settings=data;if(this.isConnected)this.render();}).catch(()=>{this.settingsRequested=false;});}
+    if(!this.settingsRequested){this.settingsRequested=true;settingsRequest(hass).then(data=>{
+      this.settings=data;
+      if(this.isConnected){
+        if(this.config.mode==="detail"&&this.replayBusy()){this.pendingSettingsRefresh=true;this.pendingReplayRefresh=true;}
+        else this.render();
+      }
+    }).catch(()=>{this.settingsRequested=false;});}
     const profiles=profileData(hass);
-    if (this.seen && this.state === state && this.profileState===profiles) return;
+    const sameRide=this.config.mode==="detail"&&this.seen&&this.state?.attributes?.summary&&
+      (!state?.attributes?.summary || this.state.state===state.state);
+    // Keep the displayed ride snapshot stable during playback, including
+    // transient unavailability. A different valid ride is never deferred.
+    if(sameRide&&this.replayBusy()){
+      if(this.state!==state||this.profileState!==profiles)this.pendingReplayRefresh=true;
+      return;
+    }
+    const forced=this.pendingSettingsRefresh;
+    this.pendingSettingsRefresh=false;this.pendingReplayRefresh=false;
+    const sameData=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
+    const unchanged=this.seen&&(
+      (this.state===state&&this.profileState===profiles)||
+      (sameRide&&state?.attributes?.summary&&sameData(this.state.attributes,state.attributes)&&sameData(this.profileState,profiles))
+    );
     this.profileState=profiles;
-    this.state = state;
-    this.seen = true;
-    this.render();
+    this.state=state;
+    this.seen=true;
+    if(!unchanged||forced)this.render();
+  }
+
+  replayBusy(){return Boolean(this.replay3dSession||this.replay2dPlaying);}
+  flushReplayRefresh(){
+    // An event may still be updating the slider or closing the overlay.
+    queueMicrotask(()=>{
+      if(this.isConnected&&this.pendingReplayRefresh&&!this.replayBusy()&&this._hass)this.hass=this._hass;
+    });
+  }
+  disposeReplays(){
+    this.replayStop?.();this.replayStop=null;this.replayRefresh=null;this.replay2dPlaying=false;
+    const session=this.replay3dSession;this.replay3dSession=null;
+    session?.close?.();
+  }
+  async openRideReplay(button,options){
+    if(this.replay3dSession)return;
+    const session={close:null};this.replay3dSession=session;button.disabled=true;
+    const close=()=>{
+      if(this.replay3dSession!==session)return;
+      this.replay3dSession=null;session.close?.();button.disabled=false;this.flushReplayRefresh();
+    };
+    try{
+      const mod=await import("./replay3d.js?v=0.2.5");
+      if(this.replay3dSession!==session||!button.isConnected){close();return;}
+      const dispose=await mod.openReplay(this.body,{...options,settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close});
+      if(this.replay3dSession!==session||!button.isConnected){dispose?.();close();return;}
+      session.close=dispose;
+    }catch(e){
+      if(this.replay3dSession===session){close();if(button.isConnected)this.element(this.body,"div",String(e.message||e));}
+    }
   }
 
   dateKey(date) {
@@ -299,8 +351,7 @@ class WonderShiftViewCard extends HTMLElement {
   }
 
   render() {
-    this.replayStop?.();
-    this.stop3d?.();this.stop3d=null;
+    this.disposeReplays();
     this.body.replaceChildren();
     if (this.config.mode === "detail") this.detail();
     else this.catalog();
@@ -1029,7 +1080,7 @@ class WonderShiftViewCard extends HTMLElement {
     const samples = this.state.attributes.route_points || [];
     if(summary.has_timestamps && samples.some(p=>p[2])){
       const open=this.element(this.body,"button","3D Replay");
-      open.onclick=async()=>{open.disabled=true;try{const mod=await import("./replay3d.js?v=0.2.4");if(!open.isConnected)return;this.stop3d=await mod.openReplay(this.body,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>eventKinds.includes(m.properties.kind)),settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close:()=>{this.stop3d?.();this.stop3d=null;open.disabled=false;}});}catch(e){open.disabled=false;this.element(this.body,"div",String(e.message||e));}};
+      open.onclick=()=>this.openRideReplay(open,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>eventKinds.includes(m.properties.kind))});
     }
     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),true,()=>drawMap());
     const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
@@ -1241,7 +1292,7 @@ class WonderShiftViewCard extends HTMLElement {
       const result=Math.abs(a[0]-t)<=Math.abs(b[0]-t)?a:b;
       return Math.abs(result[0]-t)<=(tolerances.get(list)||5)?result:null;
     };
-    const stop=()=>{if(timer!==null)clearInterval(timer);timer=null;play.textContent=this.t("Přehrát","Play");};
+    const stop=(flush=true)=>{const was=timer!==null;if(was)clearInterval(timer);timer=null;this.replay2dPlaying=false;play.textContent=this.t("Přehrát","Play");if(was&&flush)this.flushReplayRefresh();};
     const update=(t)=>{
       at=Math.max(0,Math.min(duration,t));slider.value=String(at);clock.textContent=new Date(start+at*1000).toLocaleTimeString();
       values.textContent=chosen().filter(([key])=>key!=="elevation").map(([key,label,unit])=>{
@@ -1255,16 +1306,16 @@ class WonderShiftViewCard extends HTMLElement {
       map.exportMap?.getContainer().dispatchEvent(new CustomEvent("wondershift-replay-position",{detail:row?[row[1],row[0]]:null}));
     };
     slider.oninput=()=>{stop();update(Number(slider.value));};
-    play.onclick=()=>{if(timer!==null){stop();return;}if(at>=duration)update(0);last=performance.now();play.textContent=this.t("Pauza","Pause");timer=setInterval(()=>{if(!box.isConnected){stop();return;}const now=performance.now();update(advanceReplay(speed.value,timeline,at,(now-last)/1000,0,duration));last=now;if(at>=duration)stop();},100);};
+    play.onclick=()=>{if(timer!==null){stop();return;}if(at>=duration)update(0);last=performance.now();this.replay2dPlaying=true;play.textContent=this.t("Pauza","Pause");timer=setInterval(()=>{if(!box.isConnected){stop();return;}const now=performance.now();update(advanceReplay(speed.value,timeline,at,(now-last)/1000,0,duration));last=now;if(at>=duration)stop();},100);};
     map.addEventListener("wondershift-map-ready",()=>update(at));
     map.addEventListener("wondershift-seek",e=>{const t=Date.parse(e.detail);if(Number.isFinite(t)){stop();update((t-start)/1000);}});
-    this.replayStop=()=>{stop();this.replayRefresh=null;};
+    this.replayStop=()=>{stop(false);this.replayRefresh=null;};
     this.replayRefresh=()=>update(at);
     update(0);
     return t=>{stop();update(t);};
   }
 
-  disconnectedCallback(){this.replayStop?.();this.stop3d?.();}
+  disconnectedCallback(){this.disposeReplays();this.seen=false;this.pendingReplayRefresh=false;this.pendingSettingsRefresh=false;}
 
   static getStubConfig() { return {mode: "book"}; }
 
