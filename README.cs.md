@@ -1,0 +1,122 @@
+<p align="center">
+  <img src="custom_components/wondershift_view/frontend/wondershift-logo.png" alt="WonderShift" width="360">
+</p>
+
+# WonderShift View
+
+**Kniha jízd, analýza telemetrie a 3D přehrávání pro Home Assistant.**
+
+[English](README.md) · [Historie verzí](CHANGELOG.md) · [Vydání](https://github.com/majnerp1/wondershift-view/releases) · [Hlášení chyb](https://github.com/majnerp1/wondershift-view/issues)
+
+WonderShift View vznikl pro motocyklové záznamy systému WonderShift. Stejně dobře jej lze samostatně použít pro vlastní archiv GPX, GeoJSON a FIT, například z cyklistiky nebo pěších výletů. Pro práci s archivem nepotřebuješ hardware WonderShift ani účet Garmin.
+
+## Co View umí
+
+| Kniha jízd | Analýza | 3D Replay |
+| --- | --- | --- |
+| Přehled, statistiky, filtry období, kategorie, vozidla, vzdálenosti či doby. Více tras na jedné mapě. | Trasa, výška, rychlost, náklon, otáčky, teploty, tep a další dostupná telemetrie. Časové grafy a značky extrémů. | Sledování jízdy nebo filmový průlet, náklon kamery, zoom, rychlost, značky a konfigurovatelná Mini okna. |
+
+- Propojení časově se překrývajících záznamů, třeba Control a Garmin FIT, s volbou zdrojů polohy, výšky a rychlosti.
+- Rozdělení a spojování úseků, vlastní poznámky u bodů a explicitně ruční FIT LAP jako připomínka.
+- Zrychlené přehrávání, cílová délka průletu nebo režim podle vzdálenosti, který přeskočí zastávky.
+- Vlastní mapové podklady, profily motocyklů, zapamatování nastavení zobrazení a české či anglické rozhraní.
+- Export vlastních dat, tiskových map a videa z povolených podkladů.
+
+View ukazuje skutečně dostupné údaje ze záznamů. Chybějící hodnoty si nevymýšlí.
+
+## Jak spolu jednotlivé části souvisejí
+
+```mermaid
+flowchart LR
+  B["WonderShift Bridge<br/>CAN telemetrie"] --> C["WonderShift Control<br/>Android"]
+  C --> A["Vlastní archiv<br/>NAS / lokální složka"]
+  F["GPX / GeoJSON / FIT<br/>jiná zařízení"] --> A
+  A --> V["WonderShift View<br/>Home Assistant"]
+  V --> J["Kniha · Analýza · Replay · Export"]
+  B -. volitelné MQTT .-> H["Živé entity HA"]
+  C -. volitelné MQTT .-> H
+  H --> V
+```
+
+Bridge a Control jsou volitelné. Online část využívá jejich MQTT Discovery entity, pokud jsou dostupné. View není ovladač CAN ani aplikace pro pořizování záznamu.
+
+## Formáty
+
+| Formát | Obsah |
+| --- | --- |
+| GPX / GPX.GZ | Trasa, čas, výška a podporovaná rozšíření, pokud jsou zaznamenaná |
+| GeoJSON / GeoJSON.GZ | Trasa, čas a zaznamenaná telemetrie z Control nebo kompatibilních souborů |
+| FIT / FIT.GZ | Časované aktivity a číselné sportovní parametry, například tep |
+
+Trasu bez časových údajů lze zobrazit, ale nelze ji časově přehrávat. Libovolný JSON, RAW CAN log ani všechny wellness soubory Garmin nejsou zaručeně podporované. Garmin aktivitu exportuj do FIT a ulož do archivu. View se nepřihlašuje do Garmin Connect.
+
+## Instalace
+
+1. Zpřístupni v Home Assistantu archiv jízd, například připojením NAS jako úložiště médií do `/media/WonderShift`.
+2. V HACS přidej [repozitář WonderShift View](https://github.com/majnerp1/wondershift-view) jako vlastní repozitář kategorie **Integrace** a nainstaluj jej. Při ruční instalaci zkopíruj celou složku `custom_components/wondershift_view/` do `config/custom_components/` v HA.
+3. Restartuj HA. V **Nastavení → Zařízení a služby → Přidat integraci** vyber **WonderShift View** a zadej skutečnou absolutní cestu k archivu z pohledu HA.
+4. Pro interaktivní 2D mapy nainstaluj přes HACS [Map Card](https://github.com/nathan-gs/ha-map-card) a obnov prohlížeč.
+5. Přidej kartu WonderShift View, případně použij ukázkový [dashboard.yaml](dashboard.yaml). Pro ukázku nastav URL dashboardu `wondershift-view`, nebo uprav navigační cesty.
+
+Frontend je součástí integrace; HA instaluje deklarovanou závislost pro FIT. 3D vyžaduje WebGL a internetové připojení k mapovým službám.
+
+### Minimální dashboard
+
+```yaml
+title: WonderShift View
+views:
+  - title: Kniha jízd
+    path: jizdy
+    cards:
+      - type: custom:wondershift-view-card
+        mode: book
+        detail_path: /wondershift-view/analyza
+  - title: Analýza
+    path: analyza
+    subview: true
+    cards:
+      - type: custom:wondershift-view-card
+        mode: detail
+        book_path: /wondershift-view/jizdy
+```
+
+Pro online entity jsou připraveny volitelné ukázky [dashboard-auto.yaml](dashboard-auto.yaml), [dashboard-hybrid.yaml](dashboard-hybrid.yaml) a [dashboard-sections.yaml](dashboard-sections.yaml). Další postupy obsahuje [podrobný návod](docs/advanced.cs.md).
+
+## Archiv je zdroj, View je nadstavba
+
+```text
+/media/WonderShift/
+  Moto/2026/jizda.geojson.gz
+  Moto/2026/aktivita.fit
+  Kolo/2026/vylet.gpx
+  Pesky/2026/prochazka.fit
+```
+
+SQLite index `wondershift_rides.sqlite` v HA lze obnovit z archivu. Úpravy a poznámky se ukládají odděleně do `wondershift-edits.json` a `wondershift-notes.json`. Propojení a mapové zdroje jsou součástí nastavení HA. Zálohuj tedy archiv i konfiguraci HA. Úpravy, poznámky a výslovná obnova nedokončené Live jízdy vyžadují právo zápisu.
+
+**Trvalé smazání jízdy řeš na úrovni souborů archivu a následnou obnovou indexu.** Pozor na související soubory a propojené záznamy. Přemístění originálu může narušit odkazy virtuálních úprav. Běžné prohlížení původní záznamy nemění; ručně potvrzená Live rekonstrukce může vytvořit nový soubor a nabízí samostatně potvrzovaný úklid.
+
+## Mapy a export
+
+Vlastní mapové zdroje mohou být XYZ, WMTS nebo WMS s atribucí. 3D používá MapLibre s terénem nebo volitelně Google Maps 3D s vlastním omezeným API klíčem. Mapové služby mají vlastní licenční a provozní podmínky.
+
+| Výstup | Co obsahuje |
+| --- | --- |
+| GPX a GeoJSON | Vlastní trasu a podporované vlastnosti |
+| JPG, PDF a mapa A4 | Trasování, povolený podklad, značky a příslušné volby grafů |
+| MP4 / WebM | 3D průlet z povoleného podkladu, zvolený rozsah, nastavení kamery a Mini; bez zvuku, kodek závisí na prohlížeči |
+| KML pro Earth Studio | Vlastní segmenty, start/cíl, vybrané značky a poznámky s polohou; časy v popisech |
+
+**Obrazový export Google 3D zůstává zakázaný**, stejně jako u dalších známých nepovolených podkladů. Export vlastní mapové vrstvy zapínej jen s oprávněním poskytovatele a zachovej atribuci. Video čeká na aktuální výřez mapy, neprovádí hromadné stahování dlaždic předem.
+
+KML ručně načti do [Google Earth Studio](https://earth.google.com/studio/) jako překryvnou vrstvu ([návod](https://earth.google.com/studio/docs/advanced-features/overlays-and-kmls/)) a kameru vytvoř přímo ve Studiu v souladu s jeho podmínkami. KML není nativní projekt Studia: neobsahuje mapové snímky, klíče, grafiku Mini, grafy, úplný průběh telemetrie ani animaci kamery View.
+
+Export se stahuje prohlížečem. Podle jeho možností lze také použít sdílení či Uložit jako. Správce může využít volitelné dočasné stažení přes vlastní HA.
+
+## Projekt a podpora
+
+Nezávislý DIY projekt, nikoli oficiální produkt BMW, Garmin nebo Google. Vývoj a praktické testování pokračují; kompatibilita prohlížečů, WebGL, FIT zařízení a mapových služeb se může lišit. Nejde o bezpečnostně kritické měření. [Upozornění k použití](UPOZORNENI.md).
+
+Při hlášení chyby uveď verzi View, HA, zařízení/prohlížeč, postup a případně anonymizovaný vzorek. Nezveřejňuj API klíče, VIN, polohu bydliště ani osobní zdravotní údaje.
+
+Všechny změny najdeš v jediném [CHANGELOG.md](CHANGELOG.md). Po aktualizaci restartuj HA a obnov prohlížeč.
