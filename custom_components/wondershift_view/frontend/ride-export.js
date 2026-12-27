@@ -1,5 +1,5 @@
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.1";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.1";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.2";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.2";
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

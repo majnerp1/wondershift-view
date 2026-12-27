@@ -1,4 +1,4 @@
-import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.2.1";
+import {choiceKey,choiceEdge} from "./extreme-markers.js?v=0.2.2";
 /** Čisté výpočty 3D scén: žádné závislosti na mapovém enginu nebo DOM. */
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const wrap=v=>((v+180)%360+360)%360-180;
@@ -108,4 +108,15 @@ export function cameraElevation(series,at){
   if(a&&b&&b[0]-a[0]<=120&&Number.isFinite(a[1])&&Number.isFinite(b[1]))return mix(a[1],b[1],(at-a[0])/(b[0]-a[0]));
   if(b&&Number.isFinite(b[1])&&b[0]-at<=3)return b[1];
   return null;
+}
+
+/** Přepočet rychlosti pro konkrétní časový rozsah. Čas telemetrie zůstává původní. */
+export function playbackRate(value,duration){
+  const v=String(value);
+  if(v.startsWith("duration:")){
+    const seconds=Number(v.slice(9));
+    if(Number.isFinite(seconds)&&seconds>0&&Number.isFinite(duration)&&duration>0)return duration/seconds;
+  }
+  const n=Number(v);
+  return Number.isFinite(n)&&n>0?n:1;
 }

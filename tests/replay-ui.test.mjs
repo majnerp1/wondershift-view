@@ -154,3 +154,9 @@ seek.value=15;seek.oninput();assert.equal(lines().length,1);assert.ok(Math.abs(l
 seek.value=50;seek.oninput();assert.equal(lines().length,1);assert.ok(Math.abs(lines()[0].path.at(-1).lng-14.02)<1e-8);
 gClose();assert.equal(parent.children.length,0);
 console.log("PASS Google 3D: both path APIs, occluded lines, switch maps mid-ride, seek, GPS gaps, camera and export lock.");
+
+// Chybějící Mini se nevykreslí a zůstane uložené pro další jízdu.
+const missing=await openReplay(parent,{...options,series:{height:options.series.height}});await new Promise(r=>setImmediate(r));
+assert.equal(elements().filter(x=>x.className==="ws-minirow").length,1);
+assert.ok(JSON.parse(storage["wondershift-replay3d-v1"]).mini.some(m=>m.key==="speed_auto"));
+missing();

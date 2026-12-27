@@ -1,5 +1,5 @@
-import {placeCallouts} from "./marker-layout.js?v=0.2.1";
-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.1";
+import {placeCallouts} from "./marker-layout.js?v=0.2.2";
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.2";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];
@@ -65,14 +65,14 @@ export default function (L, Plugin) {
         const h=badgeHeight(item.value),cx=place?.cx??p.x,top=place?.top??p.y-h-22;
         const edge=place?.edge??top+h;
         const points=place?.points??[[p.x,p.y],[p.x,edge],[cx,edge]];
-        const line=L.polyline(points.map(([x,y])=>map.containerPointToLatLng([x,y])),{color:item.style.color,weight:1.5,interactive:false}).addTo(map);
+        const lines=(place?.leaderPaths||[points]).map(path=>L.polyline(path.map(([x,y])=>map.containerPointToLatLng([x,y])),{color:place?.leaderColor||item.style.color,weight:1.5,interactive:false}).addTo(map));
         const dot=L.circleMarker([item.lat,item.lon],{radius:2.5,color:item.style.color,fillColor:item.style.color,weight:1,fillOpacity:1,interactive:false}).addTo(map);
         const icon=L.divIcon({className:"ws-extreme-marker",html:extremeSvg(item.style,item.value),iconSize:[markerSize,h],iconAnchor:[markerSize/2+p.x-cx,p.y-top]});
         const label=document.createElement("div");label.textContent=item.label;
         const marker=L.marker([item.lat,item.lon],{icon,title:item.label}).addTo(map);
         marker.bindTooltip(label,{direction:"top",offset:[cx-p.x,top-p.y]});
         marker.on("click",()=>marker.openTooltip());
-        this.extremeLayers.push(line,dot,marker);
+        this.extremeLayers.push(...lines,dot,marker);
       });
     }
 
