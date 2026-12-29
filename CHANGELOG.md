@@ -519,3 +519,7 @@ testy v této verzi nebyly znovu spouštěny. Viz výsledky 0.1.54.
 
 - Přeznačení 0.1.59; provozní logika a data beze změny.
 - 25 Python testů a 10 Node testovacích sad prošlo. Živý HA neověřen.
+
+
+## Dokumentační revize r2 — 29.12.2026
+- Historická rešerše, rozlišení platných/překonaných rozhodnutí a cílené komentáře. Bez změny logiky ani verze aplikace. Podrobnosti v ARCHITEKTURA.md.

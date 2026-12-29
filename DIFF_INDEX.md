@@ -5,3 +5,6 @@ Historické patche byly ve 0.2.6 vědomě vyňaty z distribuce; zdrojem přesné
 - [CHANGELOG.md](CHANGELOG.md)
 - Nová revize dokumentace 29.12.2026: AGENTS, ARCHITEKTURA, DIFF_INDEX, REGRESSION_TESTS, TODO; žádná změna manifestu, kódu, dat ani testů. Přesný diff v Git.
 Nezavádět množství samostatných patch souborů; odkazovat na přesný commit/porovnání vydání. Nedoložené historické diffy nerekonstruovat.
+
+
+Dokumentační revize r2: pouze vložené komentáře (2 zdrojové soubory) a dokumentace; **bez změny runtime**. Historické důvody v ARCHITEKTURA.md.

@@ -256,6 +256,8 @@ class WonderShiftViewCard extends HTMLElement {
       (!state?.attributes?.summary || this.state.state===state.state);
     // Keep the displayed ride snapshot stable during playback, including
     // transient unavailability. A different valid ride is never deferred.
+    // Po hlášení samovolného zavření replay (28.12.2026) odkládáme refresh stejné jízdy.
+    // Účinek na skutečném HA Android zatím čeká na praktické ověření.
     if(sameRide&&this.replayBusy()){
       if(this.state!==state||this.profileState!==profiles)this.pendingReplayRefresh=true;
       return;

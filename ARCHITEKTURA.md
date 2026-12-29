@@ -15,3 +15,19 @@ __init__.py registruje verzované statické moduly, WebSocket a download; práci
 - Jazyk, formát, Mini, nastavení a výběr grafů jsou prezentační, nemění primární data.
 ## Podklady
 README.cs.md, docs/advanced.cs.md, CHANGELOG.md (0.2.3–0.2.6), aktuální __init__.py a manifest. Historické důvody z dostupných diskusí jsou první rešerše, nikoli úplný průchod všech vláken. Čísla a funkce u dalších úprav ověřit v aktuálním kódu.
+
+
+## Historická rozhodnutí a revize platnosti (29.12.2026)
+Podklady: cílená rešerše dostupných diskusí View/HA a aktuálního vlákna, aktuální kód. Starší návrhy ani historické výsledky testů nepovažovat za aktuální chování.
+
+| Datum | Důvod / rozhodnutí | Stav v 0.2.6 |
+|---|---|---|
+| 11.12. | Sjednocení WonderShift; archiv NAS se při přejmenování indexu nemá měnit. | Platí obnovitelnost indexu; přesnou cestu určuje konfigurace, ne starší příklad /media/wondershift/rides. |
+| 11.12. | GeoJSON přes entitu HA a Map Card, vlastní podadresář www aby se neplnil root. | Původní návrh částečně překonán novými verzovanými moduly a mapovými zdroji; nezaměňovat starou instalaci za aktuální. |
+| 24.–27.12. | Samostatné i časově propojené GPX/GeoJSON/FIT, bez určování sportu podle rychlosti. | Platí. |
+| 27.–28.12. | Ruční LAP jako jednoduchá připomínka stiskem tlačítka. Text doplnit ve View, i ručně k bodu; uživatel nechce fotografický deník. Automatické LAP neoznačovat. | Platí; reálný ruční FIT LAP uživatel při testu zapomněl stisknout, funkce tedy čeká na ověření skutečného vzorku. |
+| 27.–28.12. | Google dynamické značky ponechat; vlastní rozložení 2D řeší čitelnost, při zoom celé trasy se už dále neladí. | Platí; nedělat vlastní layout pro Google a nevracet automaticky dřívější varianty. |
+| 28.12. | Samovolné zavření okna 2D/3D replay vracelo uživatele do analýzy. | 0.2.5 chrání stejnou jízdu během aktualizace HA; příčina ve skutečném HA Android a účinek opravy ještě ověřit. |
+| 28.–29.12. | README má být návod, změny společně v jednom changelogu; vlastní formát Earth Studio negenerovat. | Platí; KML jen vlastní data, formát projektu a nativní Google zobrazení nepřebírat. |
+
+Přesné prahy 5 s pro LAP a 0,5 m pro vzdálenostní replay jsou doloženy kódem, nikoliv původním kalibračním měřením.

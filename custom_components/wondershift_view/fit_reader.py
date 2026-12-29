@@ -21,6 +21,8 @@ def fit_geojson(source):
                     target,subtarget=(sports,sub_sports) if frame.name=="session" else (fallback,fallback_sub)
                     target.append(value("sport"));subtarget.append(value("sub_sport"))
                 # Jen explicitní ruční LAP; automatický a nerozpoznaný trigger ignorovat.
+                # Dohoda 27.–28.12.2026: ruční LAP je připomínka, text se doplní později ve View.
+                # Automatické LAP by zaplnily mapu falešnými uživatelskými připomínkami.
                 if frame.name=="lap" and value("lap_trigger")=="manual":
                     at=value("timestamp")
                     if isinstance(at,datetime):
