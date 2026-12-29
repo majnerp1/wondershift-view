@@ -20,6 +20,14 @@ def validate_maps(rows):
                     if token not in url and alt not in url:raise ValueError("Missing tile coordinates")
         attribution=str(r.get("attribution","")).strip()
         if kind!="google" and not attribution:raise ValueError("Missing attribution")
-        forbidden=kind=="google" or bool(re.search(r"(^|\.)(googleapis\.com|google\.com|mapy\.cz|mapy\.com)$",urlparse(url).hostname or "",re.I))
-        result.append({"name":name,"type":kind,"url":url,"layers":str(r.get("layers",""))[:300],"attribution":attribution[:500],"infourl":str(r.get("infourl",""))[:1000],"api_key":str(r.get("api_key",""))[:1000],"enabled":r.get("enabled") is not False,"use_to_export":bool(r.get("use_to_export")) and not forbidden})
+        # Speciální Google 3D nepodporuje export; běžné vlastní zdroje řídí
+        # explicitní potvrzení licence. Není to ověření práv ani obcházení CORS.
+        forbidden=kind=="google"
+        zoom=r.get("maxNativeZoom")
+        if zoom not in (None,"") and not forbidden:
+            if isinstance(zoom,bool) or not re.fullmatch(r"[0-9]+",str(zoom)) or not 1<=int(zoom)<=30:
+                raise ValueError("Invalid native zoom")
+            zoom=int(zoom)
+        else:zoom=None
+        result.append({"name":name,"type":kind,"url":url,"layers":str(r.get("layers",""))[:300],"attribution":attribution[:500],"infourl":str(r.get("infourl",""))[:1000],"api_key":str(r.get("api_key",""))[:1000],"enabled":r.get("enabled") is not False,"use_to_export":r.get("use_to_export") is True and not forbidden,**({"maxNativeZoom":zoom} if zoom is not None else {})})
     return result

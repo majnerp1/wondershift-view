@@ -109,7 +109,7 @@ Use OpenStreetMap or configure XYZ, WMTS and WMS sources (with attribution). 3D 
 | MP4 / WebM | 3D replay on allowed sources, selected range, view and Mini overlays; silent video, browser-dependent codec |
 | Earth Studio KML | Own route segments, start/end, selected geolocated markers and notes; time information in descriptions |
 
-**Google 3D imagery export is disabled.** Known restricted map services are also blocked. Only enable export for a custom map provider when you have permission; keep copyright attribution. On permitted video sources View waits for the current viewport, not a bulk offline tile cache.
+**Google 3D imagery export is disabled.** Custom sources default to export disabled. Enable only when your licence permits it; attribution and technical limits (CORS, missing tiles/logo) still apply. On permitted video sources View waits for the current viewport, not a bulk offline tile cache.
 
 The KML is an overlay for [Google Earth Studio](https://earth.google.com/studio/), not a native Earth Studio project. Import it manually and create your camera animation there, following Google's own terms. It contains no Google imagery, API keys, rendered Mini, charts, full telemetry series or View camera animation. See the [KML overlay guide](https://earth.google.com/studio/docs/advanced-features/overlays-and-kmls/).
 
@@ -122,3 +122,6 @@ This is an independent DIY project, not an official BMW, Garmin or Google produc
 For a useful bug report, include the View version, HA version, device/browser, steps to reproduce and anonymized sample data if needed. Do not publish API keys, VINs, coordinates that reveal private locations or personal health records.
 
 See [CHANGELOG.md](CHANGELOG.md) for all historical changes. Update via the installation channel, restart HA and refresh your browser.
+
+### Notes and map sources (0.2.7)
+Manual LAPs are listed chronologically with time, segment/point and the linked note. Admins can edit the note in place or remove it without changing the original ride or LAP. Ambiguous historic notes remain separate. The optional native tile zoom (1–30) and configuration examples are in Map sources; the examples do not install sources or grant export permission.

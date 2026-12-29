@@ -1,5 +1,5 @@
-import {placeCallouts} from "./marker-layout.js?v=0.2.5";
-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.5";
+import {placeCallouts} from "./marker-layout.js?v=0.2.7";
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.7";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];
@@ -39,6 +39,13 @@ export default function (L, Plugin) {
       this.map.getContainer().dispatchEvent(new CustomEvent("wondershift-map-ready", {
         bubbles: true, composed: true, detail: this.map,
       }));
+      // Kompaktní atribuce pouze na této mapě; neměníme rozměry log poskytovatele.
+      const attribution=this.map.getContainer().querySelector?.(".leaflet-control-attribution");
+      if(attribution){
+        attribution.style.fontSize="10px";attribution.style.lineHeight="1.15";
+        attribution.style.padding="1px 3px";attribution.style.maxWidth="100%";
+        for(const img of attribution.querySelectorAll("img"))img.style.verticalAlign="middle";
+      }
       this.tooltip = L.tooltip({direction: "top", offset: [0, -8]});
       this.layoutExtremes();
       this.map.on("zoomend moveend resize", this.layoutExtremes, this);

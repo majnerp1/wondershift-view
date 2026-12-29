@@ -2,6 +2,14 @@
 
 Release history / Historie verzí. Source diffs remain in Git. Historical test results describe their original environments, not current validation.
 
+## 0.2.7 — poznámky, LAP a mapové zdroje / notes and map sources
+- Editace existující poznámky bez změny identity, originálu či LAP; společný chronologický seznam a jeden ovál na mapě pro jednoznačně spárovaný LAP. Zachovány samostatné značky a filtry.
+- Vnořené nastavení motocyklu, kompaktnější atribuce bez zmenšení loga; mobilní rozvržení.
+- Vlastní mapy: explicitní volba exportu, volitelný maxNativeZoom, příklady a odkazy bez automatické instalace; Google 3D zákaz obrazového exportu zachován.
+- 3D video zachovává logo, pokud jej lze načíst; jinak je export odmítnut. KML zůstává vlastními daty.
+- Testy: 12/12 JS, 27/29 Python (2 blokuje chybějící fitdecode). Reálné HA/Android, FIT, CORS a video zbývá ověřit.
+- EN: edit notes in place, pair LAP and note by original identity, preserve marker filters; nested profile layout, compact attribution, custom map export opt-in, native tile zoom and examples.
+
 ## 0.2.6 — Documentation / Dokumentace
 - English and Czech project overview, installation, usage and export guide.
 - Unified changelog; archived individual patch files removed from the distribution.

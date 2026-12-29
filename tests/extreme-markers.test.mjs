@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {abbreviation,extremeStyle,extremeSvg,customMarkerKind,eventKey,markerValue,badgeHeight} from "../custom_components/wondershift_view/frontend/extreme-markers.js";
+import {abbreviation,extremeStyle,extremeSvg,customMarkerKind,eventKey,markerValue,badgeHeight,pairLapNotes,mergeLapMarkers} from "../custom_components/wondershift_view/frontend/extreme-markers.js";
 import makePlugin from "../custom_components/wondershift_view/frontend/route-point-tooltip.js";
 import {highlights} from "../custom_components/wondershift_view/frontend/replay-scenes.js";
 assert.equal(abbreviation("max_param:fit:heart_rate"),"HR");
@@ -66,3 +66,15 @@ assert.equal(canvas.wondershiftNeedsLegend,false);
 const cramped=await exportMapImage(null,[],Array(100).fill(fixture),[],{width:120,height:120,point:()=>({x:60,y:40})});
 assert.equal(cramped.wondershiftNeedsLegend,true);
 console.log("PASS printed marker values and collision fallback.");
+
+// Opakovaná poloha sama o sobě není identita; zdroje a čas LAP rozhodují.
+const lap=(source,time)=>({geometry:{coordinates:[14,50]},properties:{kind:"lap",point_ref:[source,0,1],lap_time:time}});
+const note=(source,time)=>({geometry:{coordinates:[14,50]},properties:{kind:"note",point_ref:[source,0,1],lap_time:time,note_id:source,Hodnota:"Pauza",Poznámka:"Text"}});
+const l1=lap("a","12:00"),l2=lap("b","12:01"),n1=note("a","12:00"),n2=note("b","12:01");
+const all=[l1,l2,n1,n2];const pairs=pairLapNotes(all);assert.equal(pairs.size,2);
+assert.equal(mergeLapMarkers(all,pairs).length,2);assert.equal(mergeLapMarkers(all,pairs)[0].properties.Poznámka,"Text");
+assert.equal(mergeLapMarkers([n1],pairs)[0],n1);assert.equal(mergeLapMarkers([l1],pairs)[0],l1);
+assert.equal(pairLapNotes([l1,lap("a","12:02"),note("a",null)]).size,0);
+const {exportTrack}=await import("../custom_components/wondershift_view/frontend/ride-export.js");
+const gpx=await exportTrack("gpx",[],[],"Jízda",mergeLapMarkers(all,pairs)).text();assert.match(gpx,/LAP · Pauza|lap · Pauza/i);assert.match(gpx,/<desc>Text<\/desc>/);
+const geo=JSON.parse(await exportTrack("geojson",[],[],"Jízda",mergeLapMarkers(all,pairs)).text());assert.equal(geo.features.length,2);assert.equal(geo.features[0].properties.point_ref,undefined);

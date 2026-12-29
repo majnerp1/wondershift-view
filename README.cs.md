@@ -107,7 +107,7 @@ Vlastní mapové zdroje mohou být XYZ, WMTS nebo WMS s atribucí. 3D používá
 | MP4 / WebM | 3D průlet z povoleného podkladu, zvolený rozsah, nastavení kamery a Mini; bez zvuku, kodek závisí na prohlížeči |
 | KML pro Earth Studio | Vlastní segmenty, start/cíl, vybrané značky a poznámky s polohou; časy v popisech |
 
-**Obrazový export Google 3D zůstává zakázaný**, stejně jako u dalších známých nepovolených podkladů. Export vlastní mapové vrstvy zapínej jen s oprávněním poskytovatele a zachovej atribuci. Video čeká na aktuální výřez mapy, neprovádí hromadné stahování dlaždic předem.
+**Obrazový export Google 3D zůstává zakázaný**. Vlastní mapové vrstvy mají export ve výchozím stavu vypnutý. Zaškrtnutím potvrzuješ oprávnění poskytovatele; technická omezení (CORS, nedostupné dlaždice či logo) nelze obejít. Video čeká na aktuální výřez mapy, neprovádí hromadné stahování dlaždic předem.
 
 KML ručně načti do [Google Earth Studio](https://earth.google.com/studio/) jako překryvnou vrstvu ([návod](https://earth.google.com/studio/docs/advanced-features/overlays-and-kmls/)) a kameru vytvoř přímo ve Studiu v souladu s jeho podmínkami. KML není nativní projekt Studia: neobsahuje mapové snímky, klíče, grafiku Mini, grafy, úplný průběh telemetrie ani animaci kamery View.
 
@@ -120,3 +120,8 @@ Nezávislý DIY projekt, nikoli oficiální produkt BMW, Garmin nebo Google. Vý
 Při hlášení chyby uveď verzi View, HA, zařízení/prohlížeč, postup a případně anonymizovaný vzorek. Nezveřejňuj API klíče, VIN, polohu bydliště ani osobní zdravotní údaje.
 
 Všechny změny najdeš v jediném [CHANGELOG.md](CHANGELOG.md). Po aktualizaci restartuj HA a obnov prohlížeč.
+
+### Poznámky a podklady (0.2.7)
+Ruční LAP je zobrazen chronologicky s časem, číslem segmentu/bodu a přidruženou poznámkou. Správce může značku a text upravit nebo odstranit; zdrojová jízda a LAP zůstávají nedotčeny. Samostatnou poznámku lze přidat k bodu. Nejednoznačné starší poznámky zůstávají oddělené.
+
+V editoru Mapové zdroje je volitelný maxNativeZoom (1–30) – nativní úroveň dlaždic, nikoli limit přiblížení. Příklady a odkazy slouží jen k ruční konfiguraci. ČÚZK: doporučený zoom 20, služba uvádí úrovně 0–23; [metadata](https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer). [OSM pravidla dlaždic](https://operations.osmfoundation.org/policies/tiles/). Veřejná dostupnost nezaručuje oprávnění k exportu ani hromadnému stahování.

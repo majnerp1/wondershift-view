@@ -8,3 +8,6 @@ Dle CHANGELOG 12/12 JS suites prošlo, 26/28 Python testů prošlo, dva FIT test
 - Regrese Live recovery: správce, explicitní volba, úklid až po ověření; žádné nechtěné mazání originálních jízd.
 - Reálný FIT z Garmin Venu 2 s ručním LAP; auto LAP se neoznačuje; ověř tep a spojení jízdy.
 Výsledek zaznamenej s verzí HA, View, prohlížečem a skutečnými daty; testy neměnit jen proto, aby prošly.
+
+## 0.2.7
+12/12 JS sad prošlo. Python 27/29 prošlo; dvě stávající FIT zkoušky nelze spustit bez fitdecode. Nová syntetická regrese: LAP na opakované poloze, propojený zdroj, editace/smazání, odmítnutí cizí poznámky a duplikátu, originál byte-identický. JS: filtry značek, nejednoznačnost, GPX/GeoJSON, vlastní mapy vs Google. Reálný HA/Android, mapa s logem ve videu a skutečné FIT zůstávají k praktické akceptaci.

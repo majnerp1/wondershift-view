@@ -46,6 +46,9 @@ class NewFeatures(unittest.TestCase):
     def test_maps(self):
         example={"name":"Test","type":"xyz","url":"https://tiles.example/{z}/{x}/{y}.png?key={api_key}","attribution":"Source","api_key":"secret","use_to_export":True}
         self.assertTrue(validate_maps([example])[0]["use_to_export"])
-        self.assertFalse(validate_maps([{**example,"url":"https://api.mapy.com/{z}/{x}/{y}"}])[0]["use_to_export"])
+        self.assertTrue(validate_maps([{**example,"url":"https://api.mapy.com/{z}/{x}/{y}"}])[0]["use_to_export"])
+        self.assertFalse(validate_maps([{**example,"use_to_export":False}])[0]["use_to_export"])
+        self.assertEqual(validate_maps([{**example,"maxNativeZoom":20}])[0]["maxNativeZoom"],20)
+        with self.assertRaises(ValueError):validate_maps([{**example,"maxNativeZoom":31}])
         self.assertFalse(validate_maps([{"name":"Google","type":"google","use_to_export":True}])[0]["use_to_export"])
         with self.assertRaises(ValueError):validate_maps([{**example,"url":"file:///tmp"}])

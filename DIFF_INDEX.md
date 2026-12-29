@@ -11,3 +11,32 @@ Dokumentační revize r2: pouze vložené komentáře (2 zdrojové soubory) a do
 
 
 Dokumentační revize r3: 2 zdrojové soubory pouze vložené komentáře, ostatní změny dokumentace.
+
+## Funkční vydání 0.2.7
+Výchozí commit: [b989eade](https://github.com/majnerp1/wondershift-view/commit/b989eade07d0a44674bd09f454c9c20b65474952). Jeden ucelený diff v Git; změny:
+- `AGENTS.md`
+- `ARCHITEKTURA.md`
+- `CHANGELOG.md`
+- `DIFF_INDEX.md`
+- `README.cs.md`
+- `README.md`
+- `REGRESSION_TESTS.md`
+- `TODO.md`
+- `custom_components/wondershift_view/__init__.py`
+- `custom_components/wondershift_view/archive.py`
+- `custom_components/wondershift_view/frontend/extreme-markers.js`
+- `custom_components/wondershift_view/frontend/replay-scenes.js`
+- `custom_components/wondershift_view/frontend/replay3d.js`
+- `custom_components/wondershift_view/frontend/ride-export.js`
+- `custom_components/wondershift_view/frontend/route-map.js`
+- `custom_components/wondershift_view/frontend/route-point-tooltip.js`
+- `custom_components/wondershift_view/frontend/view-settings.js`
+- `custom_components/wondershift_view/frontend/wondershift-dashboard.js`
+- `custom_components/wondershift_view/frontend/wondershift-view-card.js`
+- `custom_components/wondershift_view/manifest.json`
+- `custom_components/wondershift_view/map_sources.py`
+- `custom_components/wondershift_view/record_links.py`
+- `tests/extreme-markers.test.mjs`
+- `tests/map-settings.test.mjs`
+- `tests/test_fit_links_maps.py`
+- `tests/test_note_edit_027.py`

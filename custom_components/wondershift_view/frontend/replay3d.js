@@ -1,11 +1,11 @@
-import {nextExportName,rideExportStem,downloadOptions} from "./ride-export.js?v=0.2.5";
-import {groupedParameters} from "./analysis-layout.js?v=0.2.5";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.5";
-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds} from "./extreme-markers.js?v=0.2.5";
-import {upgradedSportKey} from "./activity-labels.js?v=0.2.5";
+import {nextExportName,rideExportStem,downloadOptions,loadImage} from "./ride-export.js?v=0.2.7";
+import {groupedParameters} from "./analysis-layout.js?v=0.2.7";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.7";
+import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.7";
+import {upgradedSportKey} from "./activity-labels.js?v=0.2.7";
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.5";
-import {mapSources} from "./view-settings.js?v=0.2.5";
+import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.7";
+import {mapSources} from "./view-settings.js?v=0.2.7";
 // Export je výhradně lokální: soubor s GPS geometrií neobsahuje mapové snímky ani klíče.
 export {nextExportName,rideExportStem};
 const mp4Types=["video/mp4;codecs=avc1.42E028","video/mp4;codecs=avc1","video/mp4"];
@@ -88,6 +88,22 @@ function sample(series,t){
   const p=Math.abs(t-a[0])<=Math.abs(t-b[0])?a:b;
   return Math.abs(t-p[0])<=Math.max(3,Math.min(60,(b[0]-a[0])/2))?p[1]:null;
 }
+function mapAttribution(value){
+  const raw=String(value||"");
+  if(!/<[ai]\b|<img\b/i.test(raw))return raw.replace(/<[^>]*>/g,"");
+  const parsed=new DOMParser().parseFromString(raw,"text/html");
+  const escape=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const safeURL=v=>{try{const u=new URL(v);return ["https:","http:"].includes(u.protocol)?escape(u.href):"";}catch{return "";}};
+  const render=n=>{
+    if(n.nodeType===3)return escape(n.textContent);
+    const children=[...n.childNodes].map(render).join("");
+    if(n.nodeName==="A"){const href=safeURL(n.getAttribute("href"));return href?'<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+children+'</a>':children;}
+    if(n.nodeName==="IMG"){const src=safeURL(n.getAttribute("src"));return src?'<img src="'+src+'" alt="'+escape(n.getAttribute("alt")||"")+'" style="height:30px;vertical-align:middle">':"";}
+    if(n.nodeName==="SCRIPT"||n.nodeName==="STYLE")return "";
+    return children;
+  };
+  return [...parsed.body.childNodes].map(render).join("");
+}
 function rasterSource(s){
   let url=s.url;
   if(s.type==="wms"){
@@ -95,7 +111,7 @@ function rasterSource(s){
     for(const [k,v] of Object.entries({SERVICE:"WMS",REQUEST:"GetMap",VERSION:"1.1.1",LAYERS:s.layers,STYLES:"",SRS:"EPSG:3857",BBOX:"WS_BBOX",WIDTH:"256",HEIGHT:"256",FORMAT:"image/png",TRANSPARENT:"false"}))u.searchParams.set(k,v);
     url=u.href.replace("WS_BBOX","{bbox-epsg-3857}");
   }
-  return {version:8,sources:{base:{type:"raster",tiles:[url],tileSize:256,attribution:String(s.attribution||"").replace(/<[^>]*>/g,"")}},layers:[{id:"base",type:"raster",source:"base"}]};
+  return {version:8,sources:{base:{type:"raster",tiles:[url],tileSize:256,...(s.maxNativeZoom?{maxzoom:s.maxNativeZoom}:{}),attribution:mapAttribution(s.attribution)}},layers:[{id:"base",type:"raster",source:"base"}]};
 }
 export async function openReplay(parent,{summary,samples,tracks,series,meta,events=[],settings,config,hass,t,close}){
   let pref={};try{pref=JSON.parse(localStorage.getItem(preference)||"{}");}catch{}
@@ -153,11 +169,13 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
   const markerGrid=el(scenePanel,"div");markerGrid.style.cssText="display:grid;gap:5px";
   const note=el(scenePanel,"small",t("Značky se objeví při průjezdu bodem a v celkovém pohledu. Zobrazují jen skutečně zaznamenané hodnoty s platnou polohou.","Highlights appear near their passage time and in the overview. Only recorded values with a valid position are shown."));
   let chosen=new Set(Array.isArray(pref.highlightKeys)?pref.highlightKeys.map(k=>choiceEdge(k)==="min"?minChoice(upgradedSportKey(choiceKey(k),keys)):upgradedSportKey(k,keys)):["@start","@finish","speed_auto","height"]);
-  const eventMarks=events.filter(m=>eventKinds.includes(m.properties?.kind)&&m.properties.Čas&&Number.isFinite(Date.parse(m.properties.Čas))&&m.geometry?.coordinates?.slice(0,2).every(Number.isFinite)).map(m=>({key:"@event:"+m.properties.kind,note:m.properties.kind==="note"?String(m.properties.Hodnota||m.properties.Název||"").slice(0,16):null,description:m.properties.Poznámka||"",time:(Date.parse(m.properties.Čas)-start)/1000,coord:m.geometry.coordinates.slice(0,2)}));
+  const eventPairs=pairLapNotes(events);
+  const convertEvents=items=>items.filter(m=>eventKinds.includes(m.properties?.kind)&&m.properties.Čas&&Number.isFinite(Date.parse(m.properties.Čas))&&m.geometry?.coordinates?.slice(0,2).every(Number.isFinite)).map(m=>({key:"@event:"+m.properties.kind,note:(m.properties.kind==="note"||(m.properties.kind==="lap"&&m.properties.Hodnota))?String(m.properties.Hodnota||m.properties.Název||"").slice(0,16):null,description:m.properties.Poznámka||"",time:(Date.parse(m.properties.Čas)-start)/1000,coord:m.geometry.coordinates.slice(0,2)}));
+  const eventMarks=convertEvents(events);
   for(const kind of ["lap","note"])if(!Array.isArray(pref.highlightKeys)||!pref.eventChoices?.includes(kind))chosen.add("@event:"+kind);
   const markName=k=>k==="@event:abs"?t("Zásah ABS","ABS intervention"):k==="@event:lap"?"LAP":k==="@event:note"?t("Poznámka","Note"):k==="@start"?t("Start","Start"):k==="@finish"?t("Cíl","Finish"):choiceEdge(k)==="min"?t("Min.","Min.")+" "+names(choiceKey(k)):(/lean/i.test(k)?t("Největší náklon","Greatest lean"):t("Max.","Max.")+" "+names(k));
   let marks=[];
-  const updateMarks=()=>{marks=highlights(series,segments,Array.from(chosen).filter(k=>k==="@start"||k==="@finish"||(keys.includes(choiceKey(k))&&!eventKey(choiceKey(k)))));marks.push(...eventMarks.filter(m=>chosen.has(m.key)));};
+  const updateMarks=()=>{marks=highlights(series,segments,Array.from(chosen).filter(k=>k==="@start"||k==="@finish"||(keys.includes(choiceKey(k))&&!eventKey(choiceKey(k)))));marks.push(...convertEvents(mergeLapMarkers(events.filter(m=>chosen.has("@event:"+m.properties.kind)),eventPairs)));};
   const markerKeys=["@start","@finish",...new Set(eventMarks.map(m=>m.key)),...keys.filter(k=>!eventKey(k)).flatMap(k=>[k,minChoice(k)])];
   for(const group of groupedParameters(markerKeys,k=>k,t)){
     const section=el(markerGrid,"details");section.open=["route","gps","moto"].includes(group.id);
@@ -309,7 +327,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
     });
     ctx.textBaseline="alphabetic";
   }
-  function drawOverlay(ctx,w,h,credits=false,crop=null){
+  function drawOverlay(ctx,w,h,credits=false,crop=null,logos=[]){
     ctx.clearRect(0,0,w,h);
     if(showHighlights.checked)drawMarks(ctx,w,h,crop);
     if(showMini.checked)for(const m of mini){
@@ -326,7 +344,13 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
       ctx.fillText(v==null?"—":fixedFormats[decimalCount(m)].format(v)+" "+unit(m.key),x+size/2,y+height*(m.type==="number"?.72:.90),size*.92);
     }
     const p=timePosition(points,at);if(!p){ctx.fillStyle="#000b";ctx.fillRect(0,h/2-18,w,36);ctx.textAlign="center";ctx.font="16px sans-serif";ctx.fillStyle="white";ctx.fillText(t("Bez platné polohy","No valid position"),w/2,h/2+5);}
-    if(credits){ctx.textAlign="left";ctx.font=Math.max(10,w*.01)+"px sans-serif";ctx.fillStyle="#000c";ctx.fillRect(0,h-40,w,40);ctx.fillStyle="white";ctx.fillText(String(sources[+selector.value]?.attribution||baseCredit).replace(/<[^>]*>/g,""),6,h-24,w-12);ctx.fillText(terrainCredit,6,h-8,w-12);}
+    if(credits){
+      // Atribuce snímků zahrnuje také loga; jejich velikost je nejméně 30 px.
+      const footer=logos.length?76:40;
+      ctx.textAlign="left";ctx.font=Math.max(10,w*.01)+"px sans-serif";ctx.fillStyle="white";ctx.fillRect(0,h-footer,w,footer);
+      let left=6;for(const image of logos){const width=30*image.width/image.height;ctx.drawImage(image,left,h-footer+2,width,30);left+=width+6;}
+      ctx.fillStyle="#111";ctx.fillText(String(sources[+selector.value]?.attribution||baseCredit).replace(/<[^>]*>/g,""),6,h-24,w-12);ctx.fillText(terrainCredit,6,h-8,w-12);
+    }
   }
   function draw(){
     if(disposed)return;slider.value=String(at);clock.textContent=new Date(start+at*1000).toLocaleTimeString();
@@ -370,7 +394,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
     const c=r.canvas,ctx=c.getContext("2d"),src=map.getCanvas();
     const scale=Math.max(c.width/src.width,c.height/src.height),sw=c.width/scale,sh=c.height/scale;
     ctx.drawImage(src,(src.width-sw)/2,(src.height-sh)/2,sw,sh,0,0,c.width,c.height);
-    drawOverlay(r.layer.getContext("2d"),c.width,c.height,true,{scale:scale*src.width/(stage.clientWidth||1),x:(src.width-sw)*scale/2,y:(src.height-sh)*scale/2});ctx.drawImage(r.layer,0,0);
+    drawOverlay(r.layer.getContext("2d"),c.width,c.height,true,{scale:scale*src.width/(stage.clientWidth||1),x:(src.width-sw)*scale/2,y:(src.height-sh)*scale/2},r.logos);ctx.drawImage(r.layer,0,0);
     r.stream.getVideoTracks()[0]?.requestFrame?.();
   }
   // Render only the real current viewport. No speculative tile requests.
@@ -505,10 +529,23 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
         if(!original.areTilesLoaded()){status.textContent=t("Mapa není načtená. Zkus export znovu po načtení.","Map not loaded. Retry export when ready.");return;}
       }catch(e){status.textContent=t("Mapa není připravena: ","Map not ready: ")+String(e.message||e);return;}finally{preparing=false;lockExportControls(false);if(!disposed&&token===generation)video.disabled=false;}
     }
-    try{c=document.createElement("canvas");const layer=document.createElement("canvas");const h=+size.value,w=Math.round(h*16/9);c.width=layer.width=portrait.checked?h:w;c.height=layer.height=portrait.checked?w:h;
+    try{
+      // Logo se načítá pouze na explicitní žádost o export; bez CORS export skončí,
+      // nikdy nevytváříme video s chybějící povinnou atribucí.
+      let logos=[];const raw=String(sources[+selector.value]?.attribution||"");
+      if(/<img\b/i.test(raw)){
+        const token=generation;preparing=true;lockExportControls(true);
+        try{
+          const holder=document.createElement("div");holder.innerHTML=mapAttribution(raw);
+          logos=await Promise.all([...holder.querySelectorAll("img")].map(img=>loadImage(img.src)));
+          if(!logos.length||logos.some(img=>!img.width||!img.height))throw Error("Invalid attribution logo");
+          if(disposed||token!==generation)return;
+        }finally{preparing=false;lockExportControls(false);}
+      }
+      c=document.createElement("canvas");const layer=document.createElement("canvas");const h=+size.value,w=Math.round(h*16/9);c.width=layer.width=portrait.checked?h:w;c.height=layer.height=portrait.checked?w:h;
       c.style.cssText="position:fixed;left:-10000px;top:0;width:320px;height:auto;pointer-events:none";document.body.append(c);
       stream=c.captureStream(+fps.value);
-      record={canvas:c,layer,stream,from:a,end:b,fps:+fps.value,mode:rate.value,rate:playbackRate(rate.value,b-a)};
+      record={canvas:c,layer,stream,logos,from:a,end:b,fps:+fps.value,mode:rate.value,rate:playbackRate(rate.value,b-a)};
       if(!map.areTilesLoaded){at=a;routeStamp=null;resetCamera();draw();}map.redraw();paintRecording(record);
       const {recorder,mime}=startVideoRecorder(window.MediaRecorder,stream,format.value,{prepare:(candidate,requestedMime)=>{
         const chunks=[];let failed=false;

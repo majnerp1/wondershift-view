@@ -4,4 +4,5 @@
 - [ ] MP4/WebM: skutečné kodeky a pomalé mapy; KML import v Earth Studio.
 - [ ] Kontrolovat licence a atribuci použitých map, knihoven a ikon. Žádná licence projektu se nevolí bez souhlasu vlastníka.
 - [ ] Doplňovat zdůvodnění z původních vláken, nedoložené hodnoty označit.
-- [ ] Další funkční vydání dle schváleného TODO; žádný zásah do layoutu Google ani další plošné změny značek.
+- [x] Funkční TODO View z 29.12.2026 implementováno v 0.2.7: úprava poznámek, LAP, hierarchie motocyklů, zdroje, zoom, atribuce, nápověda, veřejné příklady.
+- [ ] Prakticky ověřit 0.2.7: portrét/landscape, více FIT, editace/zrušení a filtry, mapový export s logem, vlastní mapy a zoom.

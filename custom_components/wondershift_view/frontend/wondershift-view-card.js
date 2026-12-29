@@ -1,11 +1,11 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.5";
-import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.2.5";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds} from "./extreme-markers.js?v=0.2.5";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.5";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.5";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.5";
-import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.5";
-import { rideColor } from "./route-map.js?v=0.2.5";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.7";
+import {groupedParameters,niceAxis} from "./analysis-layout.js?v=0.2.7";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.7";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.7";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.7";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.7";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.7";
+import { rideColor } from "./route-map.js?v=0.2.7";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -24,7 +24,7 @@ class WonderShiftViewCard extends HTMLElement {
         .brand { display: flex; align-items: center; gap: 12px; padding: 16px 16px 0; font-size: 20px; }
         .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         .map-controls { display: flex; align-items: end; gap: 8px; }
-        .map-controls label { display: grid; min-width: 0; gap: 4px; }
+        .map-controls label { display: grid; min-width: 0; gap: 4px; flex:1; }
         .map-controls select { max-width: 100%; }
         .map-controls a { flex-shrink: 0; padding-block: 8px; }
         button, select, input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
@@ -35,6 +35,11 @@ class WonderShiftViewCard extends HTMLElement {
         .rides button.edited-ride { background: color-mix(in srgb, #69aef2 17%, var(--card-background-color, white)); }
         .rides button.remainder-ride { background: color-mix(in srgb, #f8a552 21%, var(--card-background-color, white)); }
         .parameter-group { min-width:0; margin:4px 0; border-bottom:1px solid var(--divider-color,#ddd); padding:3px 0; }
+        .profile-content { padding-inline-start: 14px; min-width:0; box-sizing:border-box; }
+        .profile-content input,.profile-content select { max-width:100%; min-width:0; box-sizing:border-box; }
+        .note-row { border-bottom:1px solid var(--divider-color,#ddd); padding:8px 0; overflow-wrap:anywhere; }
+        .note-fields { display:grid; gap:6px; min-width:0; }
+        .note-fields input { width:100%; min-width:0; box-sizing:border-box; }
         .parameter-group summary { font-weight:600; cursor:pointer; padding:4px 0; }
         fieldset { min-width:0; max-width:100%; box-sizing:border-box; }
         .parameter-group label { max-width:100%; overflow-wrap:anywhere; }
@@ -177,11 +182,11 @@ class WonderShiftViewCard extends HTMLElement {
           && (Boolean(base) || !options.tile_layers?.length);
         const card = helpers.createCardElement({
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
-          plugins: [...(options.plugins || []), ...(routePoints.length || pointLabels.length || extremeMarkers.length || overview.length ? [{
+          plugins: [...(options.plugins || []), {
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.5", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.2.7", import.meta.url).href,
             options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
-          }] : [])],
+          }],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
           tile_layer_url: base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
           wms: base?.type === "wms" ? [{
@@ -295,7 +300,7 @@ class WonderShiftViewCard extends HTMLElement {
       this.replay3dSession=null;session.close?.();button.disabled=false;this.flushReplayRefresh();
     };
     try{
-      const mod=await import("./replay3d.js?v=0.2.5");
+      const mod=await import("./replay3d.js?v=0.2.7");
       if(this.replay3dSession!==session||!button.isConnected){close();return;}
       const dispose=await mod.openReplay(this.body,{...options,settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close});
       if(this.replay3dSession!==session||!button.isConnected){dispose?.();close();return;}
@@ -662,14 +667,16 @@ class WonderShiftViewCard extends HTMLElement {
     box.open=Boolean(this.profilesOpen);box.ontoggle=()=>{this.profilesOpen=box.open;};
     this.element(box,"summary",this.t("Motocykly · nastavení","Motorcycles · settings"));
     const data=structuredClone(pdata);
-    const status=this.element(box,"div");
+    // Vnořený obsah pouze vizuálně odlišit od sousedních nastavení.
+    const content=this.element(box,"div");content.className="profile-content";
+    const status=this.element(content,"div");
     const save=async()=>{
       try{await this._hass.callWS({type:"wondershift_view/vehicle_profiles",data});status.textContent=this.t("Uloženo","Saved");}
       catch(e){status.textContent=e.message||this.t("Nelze uložit","Save failed");}
     };
-    const sel=this.element(box,"select");this.element(sel,"option",this.t("Nový motocykl","New motorcycle")).value="";
+    const sel=this.element(content,"select");this.element(sel,"option",this.t("Nový motocykl","New motorcycle")).value="";
     for(const p of data.profiles)this.element(sel,"option",p.name).value=p.id;
-    const form=this.element(box,"div");
+    const form=this.element(content,"div");
     const input=(parent,label,type="text",value="")=>{
       const l=this.element(parent,"label",label+" ");const i=this.element(l,"input");i.type=type;i.value=value;return i;
     };
@@ -1049,27 +1056,69 @@ class WonderShiftViewCard extends HTMLElement {
       };
       return input;
     };
-    if(this._hass.user?.is_admin && (attributes.route_points||[]).some(r=>r[6])){
-      const panel=this.element(this.body,"details");
+    const laps=features.filter(m=>m.properties.kind==="lap").sort((a,b)=>Date.parse(a.properties.Čas)-Date.parse(b.properties.Čas));
+    const pairs=pairLapNotes(features);
+    const notes=attributes.ride_notes||[];
+    const rows=(attributes.route_points||[]).filter(r=>r[6]);
+    if(rows.length||laps.length||notes.length){
+      const admin=this._hass.user?.is_admin;
+      const panel=this.element(this.body,"details");panel.open=Boolean(this.notesOpen);panel.ontoggle=()=>{this.notesOpen=panel.open;};
       this.element(panel,"summary",this.t("Poznámky k jízdě","Ride notes"));
-      const rows=attributes.route_points.filter(r=>r[6]);
-      const segment=this.element(this.element(panel,"label",this.t("Segment ","Segment ")),"input");segment.type="number";segment.min=1;segment.value=rows[0][6][1];
-      const index=this.element(this.element(panel,"label",this.t("Bod ","Point ")),"input");index.type="number";index.min=1;index.value=rows[0][6][2];
-      const label=this.element(this.element(panel,"label",this.t("Značka ","Label ")),"input");label.maxLength=16;
-      const note=this.element(this.element(panel,"label",this.t("Poznámka ","Note ")),"input");note.maxLength=300;
       const status=this.element(panel,"div");status.setAttribute("role","status");
-      const save=this.element(panel,"button",this.t("Přidat poznámku","Add note"));
-      const action=async (action,extra)=>{save.disabled=true;try{await this.editRequest(action,{ride:ride.id,...extra});status.textContent=this.t("Uloženo","Saved");}catch(e){status.textContent=e.message;}finally{save.disabled=false;}};
-      save.onclick=()=>action("note",{segment:Number(segment.value),point:Number(index.value),label:label.value,text:note.value});
-      for(const m of features.filter(m=>m.properties.kind==="lap")){
-        const at=Date.parse(m.properties.Čas),row=rows.reduce((best,r)=>Number.isFinite(Date.parse(r[2]))&&(!best||Math.abs(Date.parse(r[2])-at)<Math.abs(Date.parse(best[2])-at))?r:best,null);
-        if(row&&Math.abs(Date.parse(row[2])-at)<=5000){
-          this.element(panel,"button","LAP · "+new Date(at).toLocaleTimeString()).onclick=()=>{segment.value=row[6][1];index.value=row[6][2];label.focus();};
-        }
+      let busy=false;
+      // Jeden WS zápis v daném okamžiku; zrušení formuláře neodesílá požadavek.
+      const act=async(action,extra)=>{
+        if(busy)return false;busy=true;
+        try{await this.editRequest(action,{ride:ride.id,...extra});status.textContent=this.t("Uloženo","Saved");return true;}
+        catch(e){status.textContent=e.message;return false;}finally{busy=false;}
+      };
+      const field=(parent,title,value="",max=0)=>{
+        const wrap=this.element(parent,"label",title+" ");const input=this.element(wrap,"input");input.value=value;
+        if(max)input.maxLength=max;return input;
+      };
+      const editor=(parent,existing,extra,onDone)=>{
+        const box=this.element(parent,"div");box.className="note-fields";
+        const label=field(box,this.t("Značka","Label"),existing?.label||"",16);
+        const note=field(box,this.t("Poznámka","Note"),existing?.text||"",300);
+        const buttons=this.element(box,"div");buttons.className="filters";
+        this.element(buttons,"button",this.t("Uložit","Save")).onclick=async()=>{
+          if(!label.value.trim())return;
+          if(await act(existing?"note_edit":"note",{...extra,label:label.value,text:note.value}))onDone();
+        };
+        this.element(buttons,"button",this.t("Zrušit","Cancel")).onclick=onDone;
+        return box;
+      };
+      // Obecná poznámka k ručně vybranému bodu, bez předpokladu vazby na LAP.
+      if(admin&&rows.length){
+        const manual=this.element(panel,"details");this.element(manual,"summary",this.t("Přidat poznámku k bodu","Add point note"));
+        const form=this.element(manual,"div");form.className="note-fields";
+        const segment=field(form,this.t("Segment","Segment"),rows[0][6][1]);segment.type="number";segment.min=1;
+        const index=field(form,this.t("Bod","Point"),rows[0][6][2]);index.type="number";index.min=1;
+        const label=field(form,this.t("Značka","Label"),"",16),text=field(form,this.t("Poznámka","Note"),"",300);
+        this.element(form,"button",this.t("Přidat poznámku","Add note")).onclick=()=>act("note",{segment:Number(segment.value),point:Number(index.value),label:label.value,text:text.value});
       }
-      for(const n of attributes.ride_notes||[]){
-        const line=this.element(panel,"div",n.label+(n.text?" · "+n.text:"")+" · "+n.segment+"/"+n.point+" ");
-        this.element(line,"button",this.t("Odstranit poznámku","Delete note")).onclick=()=>{if(window.confirm(this.t("Odstranit poznámku?","Delete note?")))action("note_delete",{note_id:n.id});};
+      const used=new Set();
+      const items=laps.map((m,i)=>{
+        const p=m.properties,note=notes.find(n=>n.id===pairs.get(m)?.properties.note_id);
+        if(note)used.add(note.id);
+        return {lap:p,number:i+1,note,time:p.Čas,ref:p.point_ref};
+      });
+      for(const note of notes)if(!used.has(note.id))items.push({note,time:note.display_time||note.time,ref:[note.source,note.segment,note.point]});
+      items.sort((a,b)=>(Date.parse(a.time)||0)-(Date.parse(b.time)||0));
+      for(const item of items){
+        const {lap,note,time,ref}=item,line=this.element(panel,"div");line.className="note-row";
+        const title=[lap?"LAP "+item.number:this.t("Poznámka","Note"),time?new Date(time).toLocaleTimeString():null,ref?ref.slice(1).join("/"):null].filter(Boolean).join(" · ");
+        this.element(line,"strong",title);
+        if(note)this.element(line,"div",note.label+(note.text?" · "+note.text:""));
+        if(!admin)continue;
+        const actions=this.element(line,"div");actions.className="filters";
+        let form=null;
+        const startEdit=()=>{
+          if(form)return;actions.style.display="none";
+          form=editor(line,note,note?{note_id:note.id}:{point_source:ref[0],segment:ref[1],point:ref[2],lap_time:lap.lap_time},()=>{form.remove();form=null;actions.style.display="";});
+        };
+        if(note||ref&&lap?.lap_time)this.element(actions,"button",note?this.t("Upravit","Edit"):this.t("Přidat poznámku","Add note")).onclick=startEdit;
+        if(note)this.element(actions,"button",this.t("Odstranit","Delete")).onclick=()=>{if(window.confirm(this.t("Odstranit poznámku?","Delete note?")))act("note_delete",{note_id:note.id});};
       }
     }
     const mapDetails=this.element(this.body,"details");
@@ -1078,7 +1127,7 @@ class WonderShiftViewCard extends HTMLElement {
     const map = this.element(this.body, "div");
     map.addEventListener("wondershift-map-ready", event => { map.exportMap = event.detail; });
     const selectedMarkers = new Map();
-    const visibleMarkers = () => markers.filter(item => selectedMarkers.get(item.properties.kind)?.checked);
+    const visibleMarkers = () => mergeLapMarkers(markers.filter(item => selectedMarkers.get(item.properties.kind)?.checked),pairs);
     const samples = this.state.attributes.route_points || [];
     if(summary.has_timestamps && samples.some(p=>p[2])){
       const open=this.element(this.body,"button","3D Replay");
@@ -1130,7 +1179,7 @@ class WonderShiftViewCard extends HTMLElement {
               ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines, Number(detailLevel.value), false, this.t("cs-CZ","en-US"))
               : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
                 includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [], Boolean(map.exportLiveTiles), this.t("cs-CZ","en-US"))
-                : exportTrack(format, tracks, samples, title,markers.filter(m=>eventKinds.includes(m.properties.kind)));
+                : exportTrack(format, tracks, samples, title,mergeLapMarkers(markers.filter(m=>eventKinds.includes(m.properties.kind)),pairs));
             const filename=nextExportName(Date.parse(summary.start_at),mapOnly?"MAP_A4":report?"REPORT":"RIDE",mapOnly?"pdf":format);
             downloadOptions(status,blob,filename,this._hass,(a,b)=>this.t(a,b));
           } catch (error) {

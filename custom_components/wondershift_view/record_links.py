@@ -48,7 +48,7 @@ def combine(main,others,spec):
     start=seconds(main["summary"].get("start_at"));duration=main["summary"].get("duration_s")
     if start is None or not duration:return main
     meta=main["parameters"];series=main["parameter_series"];position=spec.get("position","auto")
-    sources=[];selected=None;linked_events=[]
+    sources=[];selected=None;linked_events=[];linked_notes={}
     choices=spec.get("parameters",{})
     has_main_position=any(seconds(row[2]) is not None for row in main["route_points"])
     for source,detail in others:
@@ -57,6 +57,7 @@ def combine(main,others,spec):
         shift=origin+source["offset"]-start
         key=source["id"];name=key.split("/")[-1]
         sources.append(key)
+        linked_notes.update({n["id"]:n for n in detail.get("ride_notes",[])})
         for marker in detail["map_geojson"]["features"]:
             props=marker["properties"]
             if props.get("kind") not in ("lap","note"):continue
@@ -108,7 +109,12 @@ def combine(main,others,spec):
             j=min((max(0,i-1),min(len(times)-1,i)),key=lambda j:abs(times[j]-at))
             if abs(times[j]-at)<=5:
                 fields={k:v for k,v in props.items() if k not in ("kind","Čas")}
-                main["map_geojson"]["features"].append(feature(props["kind"],timed[j][1],Čas=datetime.fromtimestamp(start+at,timezone.utc).isoformat(),**fields))
+                display_time=datetime.fromtimestamp(start+at,timezone.utc).isoformat()
+                main["map_geojson"]["features"].append(feature(props["kind"],timed[j][1],Čas=display_time,**fields))
+                # Pro editaci zachovat originální identitu, čas zobrazení je jen posun.
+                note=linked_notes.get(props.get("note_id"))
+                if note and not any(n["id"]==note["id"] for n in main.get("ride_notes",[])):
+                    main.setdefault("ride_notes",[]).append({**note,"display_time":display_time})
         for param,values in series.items():
             if not param.startswith("linked:"):continue
             numeric=[p for p in values if isinstance(p[1],(int,float))]

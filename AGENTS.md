@@ -9,4 +9,4 @@ Před každou změnou prostuduj README, ARCHITEKTURA, CHANGELOG, TODO a REGRESSI
 - Dokumentační revize nemění funkční řádky, verzi ani build. Před vydáním ověř integritu ZIP, skutečné diffy a regresní testy; neprovedené zkoušky výslovně označ.
 
 ## Invarianty View
-Originální archiv neměnit při čtení, úpravách ani exportu. Ruční Live rekonstrukce a úklid pouze s explicitním potvrzením. Blokovat obrazový export zakázaných podkladů; nepřednačítat dlaždice. Zachovat původní čas telemetrie, segmenty a identitu. HA refresh nesmí svévolně rušit replay (0.2.5).
+Originální archiv neměnit při čtení, úpravách ani exportu. Ruční Live rekonstrukce a úklid pouze s explicitním potvrzením. Google 3D obrazový export vždy blokovat; u uživatelských zdrojů vyžadovat explicitní potvrzení licence a zachovat atribuci i technické limity; nepřednačítat dlaždice. Zachovat původní čas telemetrie, segmenty a identitu. HA refresh nesmí svévolně rušit replay (0.2.5).

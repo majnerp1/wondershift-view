@@ -32,7 +32,7 @@ const textSize=short=>short.length<=3?14:short.length===4?11.8:10;
 const escapeText=value=>String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 // Hodnota a jednotka z existujícího detailu; bez odhadování chybějících dat.
 export function markerValue(properties){
-  if(properties?.kind==="note")return {number:String(properties.Hodnota||properties.Název||"").slice(0,16),unit:""};
+  if(properties?.kind==="note"||(properties?.kind==="lap"&&properties.Hodnota))return {number:String(properties.Hodnota||properties.Název||"").slice(0,16),unit:""};
   if(!extremeKind(properties?.kind))return null;
   if(properties.Úhel_deg!=null&&Number.isFinite(Number(properties.Úhel_deg)))return {number:String(properties.Úhel_deg),unit:"°"};
   const match=String(properties.Hodnota??"").trim().match(/^([−+-]?[\d]+(?:[.,]\d+)?(?:[eE][+-]?\d+)?)\s*(.*)$/);
@@ -41,7 +41,7 @@ export function markerValue(properties){
 export function badgeHeight(value){return markerSize+(value?valueHeight:0);}
 export function extremeSvg(style,value=null,stem=0){
   const {edge,color,short}=style,min=edge==="min",event=edge==="event";
-  if(event&&style.short!=="NOTE")value=null;
+  if(event&&!["NOTE","LAP"].includes(style.short))value=null;
   const triangle=event?"":`<path d="${min?"M15 27 L21 27 L18 31 Z":"M15 9 L21 9 L18 5 Z"}" fill="${color}"/>`;
   const width=short.length>=3?` textLength="${Math.min(25,short.length*8)}" lengthAdjust="spacingAndGlyphs"`:"";
   const height=badgeHeight(value);
@@ -53,7 +53,7 @@ export function extremeSvg(style,value=null,stem=0){
 }
 export function paintExtreme(ctx,x,y,style,size=markerSize,value=null){
   const min=style.edge==="min",event=style.edge==="event";
-  if(event&&style.short!=="NOTE")value=null;
+  if(event&&!["NOTE","LAP"].includes(style.short))value=null;
   ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/36,size/36);
   ctx.fillStyle="#fff";ctx.strokeStyle=style.color;ctx.lineWidth=1.5;
   ctx.beginPath();ctx.arc(18,18,16.8,0,Math.PI*2);ctx.fill();ctx.stroke();
@@ -74,3 +74,23 @@ export function paintExtreme(ctx,x,y,style,size=markerSize,value=null){
 export const minChoice=key=>"@min:"+key;
 export const choiceKey=key=>key.startsWith("@min:")?key.slice(5):key;
 export const choiceEdge=key=>key.startsWith("@min:")?"min":"max";
+
+// Párování pouze přes neměnnou identitu zdrojového bodu a případný původní čas LAP.
+// Nejednoznačné historické vazby ponechat oddělené, nikdy nepárovat jen polohu.
+export function pairLapNotes(features){
+  const laps=features.filter(m=>m.properties.kind==="lap");
+  const notes=features.filter(m=>m.properties.kind==="note"&&m.properties.note_id);
+  const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===3&&a.every((v,i)=>v===b[i]);
+  const candidates=new Map(notes.map(n=>[n,laps.filter(l=>same(n.properties.point_ref,l.properties.point_ref)&&(!n.properties.lap_time||n.properties.lap_time===l.properties.lap_time))]));
+  const pairs=new Map();
+  for(const [n,list] of candidates)if(list.length===1&&[...candidates.values()].filter(v=>v.includes(list[0])).length===1)pairs.set(list[0],n);
+  return pairs;
+}
+// Zobrazit jednu značku, jen pokud jsou oba typy právě vybrané; samostatné filtry fungují dál.
+export function mergeLapMarkers(features,pairs=pairLapNotes(features)){
+  const selected=new Set(features),hidden=new Set();
+  for(const [lap,note] of pairs)if(selected.has(lap)&&selected.has(note))hidden.add(note);
+  return features.filter(m=>!hidden.has(m)).map(m=>{
+    const n=pairs.get(m);return n&&hidden.has(n)?{...m,properties:{...m.properties,Hodnota:n.properties.Hodnota,Poznámka:n.properties.Poznámka}}:m;
+  });
+}

@@ -40,3 +40,7 @@ Přesné prahy 5 s pro LAP a 0,5 m pro vzdálenostní replay jsou doloženy kód
 - 0.2.4: krátkodobý vlastní HTTP export – 256 MiB na soubor, 2 současné pozice, TTL 300 s (export_download.py). Prostor/čas jsou ochranné návrhové limity, nikoli doložená kapacita uživatelova NAS; nezvyšovat bez konkrétního problému.
 
 Zdroje: dohledané prosincové diskuse, CHANGELOG.md, fit_reader.py, replay-scenes.js, export_download.py. Cílená historická rešerše uzavřena; není potřeba doplňovat umělá vysvětlení každé hodnoty.
+
+## 0.2.7 – identita LAP a mapa
+Poznámky jsou sidecar wondershift-notes.json. Nový záznam LAP drží referenci [zdroj, segment, bod] a původní čas události; editace mění pouze label/text pod admin zámkem. Propojené záznamy přenášejí identitu, čas zobrazení může být posunutý. Nejednoznačné staré vazby neslučovat. Filtr ovládá každý druh značky nezávisle, až poté se slučuje dvojice.
+U map rozhoduje explicitní use_to_export (nikoliv doména), mimo speciální Google 3D. Nativní zoom předán dlaždicovému rendereru; WMS výřez pro tisk je samostatný. Loga se při exportu načítají s CORS, neodstraňovat je kvůli chybě.

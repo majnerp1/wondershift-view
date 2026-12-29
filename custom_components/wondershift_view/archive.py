@@ -247,6 +247,7 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
     odo, speeds, gps_speeds, combined_speeds, markers = [], [], [], [], []
     charts = {"can": [], "gps": [], "rpm": []}
     abs_active, lean = False, None
+    lap_rows = []
     ordered = sorted(samples, key=lambda row: row[0].timestamp() if row[0] else float("inf"))
     for (time, coord, props), speed_gps in zip(ordered, filtered_gps_speeds(ordered)):
         moto = props.get("moto") or {}
@@ -278,7 +279,10 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
         if coord and not props.get("_telemetry_only"):
             for lap in props.get("_manual_laps",[]):
                 if isinstance(lap,str) and timestamp(lap) and start and start<=timestamp(lap)<=max(times):
-                    markers.append(feature("lap",coord,Název="LAP",Čas=lap))
+                    # Zachovat identitu konkrétního vzorku i při shodných souřadnicích.
+                    marker=feature("lap",coord,Název="LAP",Čas=lap)
+                    markers.append(marker)
+                    lap_rows.append((marker,route_points[-1]))
         observe("speed_can", speed, coord)
         observe("speed_gps", speed_gps, coord)
         for key, val in zip(charts, (speed, speed_gps, rpm)):
@@ -347,6 +351,9 @@ def read_ride(path, zone, detail=False, geometry_only=False, data=None, editor_d
                     row = [*coord, None, None, None, None]
                     route_points.append(row)
                 row.append([None, segment, index])
+    # GeoJSON/FIT dostává čísla bodů až po průchodu geometrií.
+    for marker,row in lap_rows:
+        if len(row)>6:marker["properties"]["point_ref"]=row[6]
     charts["elevation"] = elevation
     for (prefix,key),(value,coord,time) in parameter_extrema.items():
         if key in ("can","gps","height"): continue
@@ -545,6 +552,18 @@ class Archive:
         for source,items in notes.items():
             for n in items:indexed[(source,n["segment"],n["point"])].append(n)
         found=[]
+        # Staré vložené LAP bez identity lze spárovat pouze při přesné a jediné
+        # shodě času i souřadnic. Není dovoleno hádat podle polohy či pořadí.
+        lap_markers=[m for m in detail["map_geojson"]["features"] if m["properties"]["kind"]=="lap"]
+        for marker in lap_markers:
+            props=marker["properties"]
+            ref=props.get("point_ref")
+            if not ref:
+                matches=[r for r in detail["route_points"] if len(r)>6 and r[:2]==marker["geometry"]["coordinates"] and r[2] and timestamp(r[2])==timestamp(props.get("Čas"))]
+                if len(matches)==1:ref=matches[0][6]
+            if ref:
+                props["point_ref"]=[ref[0] or key,*ref[1:]]
+                props["lap_time"]=props.get("Čas")
         for row in detail["route_points"]:
             if len(row)<7:continue
             source,segment,index=row[6]
@@ -552,7 +571,7 @@ class Archive:
             for note in indexed.get((source,segment,index),[]):
                 if note["segment"]==segment and note["point"]==index and note["coord"]==row[:2] and note["time"]==row[2]:
                     found.append({**note,"source":source})
-                    detail["map_geojson"]["features"].append(feature("note",row[:2],Název=note["label"],Hodnota=note["label"],Poznámka=note["text"],Čas=row[2]))
+                    detail["map_geojson"]["features"].append(feature("note",row[:2],Název=note["label"],Hodnota=note["label"],Poznámka=note["text"],Čas=row[2],point_ref=[source,segment,index],note_id=note["id"],lap_time=note.get("lap_time")))
         detail["ride_notes"]=found
         return detail
 
@@ -563,22 +582,36 @@ class Archive:
         if data.get("version")!=1 or not isinstance(data.get("notes"),dict):raise ValueError("Invalid notes")
         return data["notes"]
 
-    def save_note(self,key,segment,point_index,label,text="",note_id=""):
+    def save_note(self,key,segment,point_index,label,text="",note_id="",edit=False,point_source="",lap_time=""):
         """Poznámka je doplněk View, nikdy zápis do FIT/GPX/GeoJSON."""
         detail=self.source_detail(key);notes=self.read_notes()
+        label=label.strip();text=text.strip()
+        if (edit or not note_id) and (not label or len(label)>16 or len(text)>300):raise ValueError("Invalid note text")
         if note_id:
             # Smazat lze jen poznámku patřící do skutečně zobrazené jízdy.
-            current=next((n for n in self.raw_detail(key)["ride_notes"] if n["id"]==note_id),None)
+            current=next((n for n in self.detail(key)["ride_notes"] if n["id"]==note_id),None)
             if current is None:raise ValueError("Unknown note")
-            notes[current["source"]]=[n for n in notes[current["source"]] if n["id"]!=note_id]
+            if edit:
+                # Aktualizace jen textu; identita, souřadnice, čas a vazba LAP zůstanou.
+                for n in notes[current["source"]]:
+                    if n["id"]==note_id:n.update(label=label,text=text)
+            else:
+                notes[current["source"]]=[n for n in notes[current["source"]] if n["id"]!=note_id]
         else:
-            label=label.strip();text=text.strip()
-            if not label or len(label)>16 or len(text)>300:raise ValueError("Invalid note text")
-            matches=[r for r in detail["route_points"] if len(r)>6 and r[6][1:]==[segment,point_index]]
+            # Zdrojový bod LAP musí být viditelný v dané jízdě (i časově propojené).
+            # Klient nemůže libovolným ID zapisovat do jiného záznamu.
+            if point_source or lap_time:
+                ref=[point_source,segment,point_index]
+                laps=[m for m in self.detail(key)["map_geojson"]["features"] if m["properties"].get("kind")=="lap" and m["properties"].get("point_ref")==ref and m["properties"].get("lap_time")==lap_time]
+                if len(laps)!=1:raise ValueError("Unknown or ambiguous LAP")
+                detail=self.source_detail(point_source)
+            matches=[r for r in detail["route_points"] if len(r)>6 and r[6][1:]==[segment,point_index] and (not point_source or (r[6][0] or point_source)==point_source)]
             if len(matches)!=1:raise ValueError("Unknown or ambiguous route point")
-            row=matches[0];source=row[6][0] or key
+            row=matches[0];source=row[6][0] or point_source or key
+            if lap_time and any(n.get("lap_time")==lap_time and n["segment"]==segment and n["point"]==point_index for n in notes.get(source,[])):
+                raise ValueError("LAP already has a note")
             notes.setdefault(source,[]).append({"id":uuid4().hex,"segment":segment,"point":point_index,
-                "coord":row[:2],"time":row[2],"label":label,"text":text})
+                "coord":row[:2],"time":row[2],"label":label,"text":text,**({"lap_time":lap_time} if lap_time else {})})
         temp=None
         try:
             with NamedTemporaryFile(mode="w",encoding="utf-8",dir=self.root,prefix=".wondershift-notes-",delete=False) as target:

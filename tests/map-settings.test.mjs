@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {settingsPanel} from "../custom_components/wondershift_view/frontend/view-settings.js";
+import {settingsPanel,mapSources} from "../custom_components/wondershift_view/frontend/view-settings.js";
 
 // Malý DOM double: ověřuje konfiguraci, viditelnost a odeslané hodnoty,
 // nikoli skutečné vykreslování CSS.
@@ -46,3 +46,6 @@ assert.equal(saved[0].api_key,"demo-key");
 assert.equal(saved[0].use_to_export,false);
 assert.equal(updated.maps[0].name,"Google 3D");
 console.log("PASS map editor: responsive grid, grouped labels, Google/WMS/XYZ visibility, key preservation, export disabled.");
+
+const maps=mapSources({}, {maps:[{name:"Own",type:"xyz",url:"https://api.mapy.com/{z}/{x}/{y}",use_to_export:true,maxNativeZoom:20},{name:"No",type:"xyz",url:"https://tile.example/{z}/{x}/{y}",use_to_export:false},{name:"Google",type:"google",use_to_export:true}]});
+assert.deepEqual(maps.map(x=>x.use_to_export),[true,false,false]);assert.equal(maps[0].maxNativeZoom,20);

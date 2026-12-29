@@ -1,5 +1,5 @@
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.5";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.5";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.7";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.7";
 const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
 export function rideExportStem(start){
   const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";
@@ -101,12 +101,12 @@ export function exportTrack(format, tracks, samples, title, events=[]) {
         moto: {SPEED_KMH: can}, gps: {gps_speed_mps: gps == null ? null : gps / 3.6}},
         geometry: {type: "Point", coordinates: elevation == null ? [lon, lat] : [lon, lat, elevation]}});
     }
-    return new Blob([JSON.stringify({type: "FeatureCollection", features:[...features,...events]})], {type: "application/geo+json"});
+    return new Blob([JSON.stringify({type: "FeatureCollection", features:[...features,...events.map(e=>{const {point_ref,note_id,lap_time,...properties}=e.properties;return {...e,properties};})]})], {type: "application/geo+json"});
   }
   const escape = value => String(value).replace(/[&<>]/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"})[char]);
   const waypoints=events.filter(e=>e.geometry?.coordinates?.slice(0,2).every(Number.isFinite)).map(e=>{
     const [lon,lat]=e.geometry.coordinates,p=e.properties;
-    return `<wpt lat="${lat}" lon="${lon}">${p.Čas?`<time>${escape(p.Čas)}</time>`:""}<name>${escape(p.Název||p.kind)}</name>${p.Poznámka?`<desc>${escape(p.Poznámka)}</desc>`:""}<type>${escape(p.kind)}</type></wpt>`;
+    return `<wpt lat="${lat}" lon="${lon}">${p.Čas?`<time>${escape(p.Čas)}</time>`:""}<name>${escape(p.kind==="lap"&&p.Hodnota?((p.Název||"LAP")+" · "+p.Hodnota):(p.Název||p.kind))}</name>${p.Poznámka?`<desc>${escape(p.Poznámka)}</desc>`:""}<type>${escape(p.kind)}</type></wpt>`;
   });
   const segments = tracks.map(({points}) => "<trkseg>" + points.map(([lon, lat]) => {
     const series = index.get(`${lon},${lat}`);
@@ -121,7 +121,7 @@ export function exportTrack(format, tracks, samples, title, events=[]) {
     ...waypoints,`<trk><name>${escape(title)}</name>`, ...segments, "</trk></gpx>"], {type: "application/gpx+xml"});
 }
 
-function loadImage(url, timeout = 2500) {
+export function loadImage(url, timeout = 2500) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     const timer = setTimeout(() => reject(new Error("Čas načtení vypršel.")), timeout);
