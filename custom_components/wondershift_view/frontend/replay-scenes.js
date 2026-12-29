@@ -133,6 +133,8 @@ export function distanceTimeline(segments){
         const rad=Math.PI/180,dy=(p[2]-a[2])*rad,dx=wrap(p[1]-a[1])*rad;
         const h=Math.sin(dy/2)**2+Math.cos(a[2]*rad)*Math.cos(p[2]*rad)*Math.sin(dx/2)**2;
         const meters=12742000*Math.asin(Math.sqrt(clamp(h,0,1)));
+        // 0.2.3: krátké posuny nezapočítávat, aby při zastávce průlet zbytečně nestál.
+        // Přesný historický původ hranice 0,5 m není doložen.
         if(meters>=.5)total+=meters;
       }
       nodes.push([p[0],total]);

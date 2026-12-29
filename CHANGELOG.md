@@ -523,3 +523,7 @@ testy v této verzi nebyly znovu spouštěny. Viz výsledky 0.1.54.
 
 ## Dokumentační revize r2 — 29.12.2026
 - Historická rešerše, rozlišení platných/překonaných rozhodnutí a cílené komentáře. Bez změny logiky ani verze aplikace. Podrobnosti v ARCHITEKTURA.md.
+
+
+## Dokumentační revize r3 — 29.12.2026
+- Uzavření cílené historické rešerše; poslední doložené podklady a nedohledané hodnoty transparentně v ARCHITEKTURA.md. Pouze dokumentace a komentáře, verze runtime beze změny.

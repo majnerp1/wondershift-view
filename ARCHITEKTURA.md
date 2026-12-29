@@ -31,3 +31,12 @@ Podklady: cílená rešerše dostupných diskusí View/HA a aktuálního vlákna
 | 28.–29.12. | README má být návod, změny společně v jednom changelogu; vlastní formát Earth Studio negenerovat. | Platí; KML jen vlastní data, formát projektu a nativní Google zobrazení nepřebírat. |
 
 Přesné prahy 5 s pro LAP a 0,5 m pro vzdálenostní replay jsou doloženy kódem, nikoliv původním kalibračním měřením.
+
+
+## Uzavření historické rešerše — 29.12.2026
+- 24.12.: uživatel chtěl 3D značky extrémů s čarou k trase, později schválil odsazené/lomené čáry a jednotné rozložení značek. Google nativní dynamické chování později výslovně ponechal; neupravovat jej podle 2D řešení.
+- 25.12.: časové propojení FIT/GPX se zachová; kategorie doplňku nesmí měnit kategorii hlavního záznamu. Pozdější 0.2.3 dědí propojení po rozdělení pouze při překryvu. Neodvozovat hlavní typ aktivity z pomocného souboru.
+- 27.12.: 0.2.3 – ruční LAP, poznámky, lineární průlet 1/2/5 min, zachování mapových licenčních omezení (bez neoprávněného přednačítání). Aktuální fit_reader.py: skutečný GPS vzorek do 5 s; replay-scenes.js: krok od 0,5 m, bez spojování segmentů přes mezeru. Účel je jasný; přesný empirický původ obou čísel nedohledán.
+- 0.2.4: krátkodobý vlastní HTTP export – 256 MiB na soubor, 2 současné pozice, TTL 300 s (export_download.py). Prostor/čas jsou ochranné návrhové limity, nikoli doložená kapacita uživatelova NAS; nezvyšovat bez konkrétního problému.
+
+Zdroje: dohledané prosincové diskuse, CHANGELOG.md, fit_reader.py, replay-scenes.js, export_download.py. Cílená historická rešerše uzavřena; není potřeba doplňovat umělá vysvětlení každé hodnoty.

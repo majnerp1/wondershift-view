@@ -8,3 +8,6 @@ Nezavádět množství samostatných patch souborů; odkazovat na přesný commi
 
 
 Dokumentační revize r2: pouze vložené komentáře (2 zdrojové soubory) a dokumentace; **bez změny runtime**. Historické důvody v ARCHITEKTURA.md.
+
+
+Dokumentační revize r3: 2 zdrojové soubory pouze vložené komentáře, ostatní změny dokumentace.

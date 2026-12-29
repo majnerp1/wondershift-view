@@ -14,6 +14,8 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 
+# Návrhový limit 0.2.4 pro dočasný export: ochrana prostoru a životnosti souboru.
+# Nejde o změřenou kapacitu konkrétního NAS.
 MAX_BYTES = 256 * 1024 * 1024
 MAX_FILES = 2
 TTL = 300
