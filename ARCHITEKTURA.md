@@ -1,0 +1,17 @@
+# WonderShift View 0.2.6 — architektura a důvody
+Aktuální základ main 550f6bc3921de2dae4c6a43b3d9f7ca6e8b6e798. View je samostatná integrace Home Assistantu, nikoli CAN ovladač ani rekordér. Bridge a Control jsou volitelné zdroje.
+## Datové cesty
+GPX/GeoJSON/FIT (také gzip) → archive.py, fit_reader.py, ride_identity.py, ride_parameters.py → obnovitelný SQLite index → entity HA/WebSocket → frontend (wondershift-view-card.js, route-map.js, replay3d.js, ride-export.js).
+__init__.py registruje verzované statické moduly, WebSocket a download; práci NAS a SQLite přesouvá mimo event loop HA. edit_ride, live_recovery a vehicle_profiles vyžadují správce; změny archivu jsou serializovány runtime.lock. Neoslabovat autorizaci.
+## Rozhodnutí a důvody
+- Archiv originálů je zdroj pravdy, index je obnovitelný; wondershift-edits.json a wondershift-notes.json drží virtuální změny odděleně. Zálohuj i konfiguraci HA. Ručně potvrzená Live rekonstrukce může vytvořit nový soubor; úklid vyžaduje samostatné potvrzení. Doloženo README 0.2.6 a __init__.py.
+- Párování record_links.py: překrývající se čas, volba zdrojů GPS/výšky/rychlosti; segmenty a mezery zachovat. Úprava nesmí odstranit původní telemetrii; dědění jen při skutečném překryvu. Historie 0.1.58/0.2.3.
+- FIT: jen explicitní lap_trigger=manual; GPS vzorek do 5 s; značka 16 a text 300 znaků; neznámé a automatické LAP se neoznačují. Vzniklo jako jednoduchá připomínka stiskem tlačítka, text až ve View. Nehádat typ sportu z rychlosti/názvu ani chybějící údaje. Přesná kalibrace 5 s není doložena.
+- 2D/3D: společný čas jízdy a telemetrie; vzdálenostní režim nezapočítá drobné posuny pod 0,5 m a zastávky, bez GPS fallback na čas. Původní čas zůstává pro grafy. Přesná hodnota 0,5 m je návrhová a zatím nedoložená měřením.
+- Značky 2D/MapLibre s odkazem na skutečný bod a dynamickým layoutem. Nepřebírat zvláštní rozvržení Google 3D; jeho nativní značení a zoom zůstanou. Při zobrazení celé trasy nelze zaručit čitelnost všech značek. Diskuse 27.12 a historie 0.1.54–0.2.2.
+- 0.2.5: refresh HA entity/profilu nesmí bezdůvodně přestavět detail a ukončit replay; u skutečné změny odložit aktualizaci do konce/zavření, jiná jízda replay ukončí. Reakce na pozorované samovolné zavření v HA Android. Skutečné HA/WebView ověření čeká.
+- 0.2.4: video z povoleného podkladu čeká na aktuální snímek mapy; při chybě neukládat nedokončené video. Žádné přednačítání dlaždic, offline cache nebo externí storage. Google obrazový export zakázán, KML jen vlastní GPS/poznámky, nikoli nativní projekt Earth Studio. Kontrolovat atribuci a oprávnění poskytovatele.
+- export_download.py: správce, krátkodobá podepsaná HTTP cesta, dočasný soubor mimo archiv; limit 256 MB, dvě pozice, max 5 minut. Chrání disk a soukromí; přesné hodnoty nedoložené empiricky. Neobcházet omezení běžného webového stahování ani mapových licencí.
+- Jazyk, formát, Mini, nastavení a výběr grafů jsou prezentační, nemění primární data.
+## Podklady
+README.cs.md, docs/advanced.cs.md, CHANGELOG.md (0.2.3–0.2.6), aktuální __init__.py a manifest. Historické důvody z dostupných diskusí jsou první rešerše, nikoli úplný průchod všech vláken. Čísla a funkce u dalších úprav ověřit v aktuálním kódu.
