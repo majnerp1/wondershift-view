@@ -6,3 +6,6 @@
 - [ ] Doplňovat zdůvodnění z původních vláken, nedoložené hodnoty označit.
 - [x] Funkční TODO View z 29.12.2026 implementováno v 0.2.7: úprava poznámek, LAP, hierarchie motocyklů, zdroje, zoom, atribuce, nápověda, veřejné příklady.
 - [ ] Prakticky ověřit 0.2.7: portrét/landscape, více FIT, editace/zrušení a filtry, mapový export s logem, vlastní mapy a zoom.
+
+- [x] 0.2.8: číselná geometrie grafu, společná zapamatovaná osa čas/vzdálenost, cursor/seek, export.
+- [ ] Prakticky ověřit v HA Android (portrait/landscape): celý FIT (svislý parametr 8,87 km) / 286 min a motocykl ODO/GPS, otočení a výběr grafů, přepnutí osy, kurzor a kliknutí na cíl, PDF/JPG. 3D Replay beze změny.

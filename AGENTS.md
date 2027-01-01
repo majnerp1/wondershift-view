@@ -1,6 +1,6 @@
 # AGENTS.md — WonderShift
 Před každou změnou prostuduj README, ARCHITEKTURA, CHANGELOG, TODO a REGRESSION_TESTS. Platí také v novém vlákně AI.
-- Zachovat fyzický CAN LISTEN ONLY, odladěné chování, identifikátory, protokoly, konfigurace a kompatibilitu. Funkční změna musí být samostatně schválená.
+- Zachovat fyzický CAN LISTEN ONLY, odladěné chování, identifikátory, protokoly, konfigurace a kompatibilitu. Funkční změna musí být samostatně schválená. Novou funkci stavět na již existující logice a prioritách; nevytvářet paralelní výběr zdroje nebo měnit původní chování bez výslovného souhlasu.
 - Každá nová nebo funkčně upravená procedura, callback, typ, větev či časová konstanta: přímo u kódu český komentář vysvětlující účel, důvod, mechanismus, jednotky, okrajové případy, omezení, výkon a bezpečnost. Neznámý důvod čísla přiznat. Staré komentáře udržovat.
 - Diagnostika nesmí přidávat periodickou režii bez důkazu potřeby. Rozlišovat pokusy a příjem, měření a odhad, SIM a skutečný CAN.
 - Zachovat originální data a zálohy, nezveřejňovat hesla, VIN, polohu či klíče.

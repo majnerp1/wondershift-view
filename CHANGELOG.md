@@ -2,6 +2,13 @@
 
 Release history / Historie verzí. Source diffs remain in Git. Historical test results describe their original environments, not current validation.
 
+## 0.2.8 — grafy / charts
+- Oprava potenciálního oříznutí grafů na mobilu: číselná geometrie SVG, přizpůsobení šířce, krajní hodnoty osy, shodná geometrie pro export PDF/JPG.
+- Společná volba osy X Čas / Vzdálenost, lokální preference; zdroj vzdálenosti je stávající distance_source (ODO z CAN, jinak GPS); GPS osa používá původní kumulativní GPS z Replay. Bez vzdálenosti čas. Kliknutí a kurzor stále používají původní čas; zastávka má stejnou souřadnici X, kliknutí volí její konec.
+- 3D Replay a jeho Mini grafy (60 s) funkčně beze změny. Archiv, mapy, 2D režimy rychlosti přehrávání beze změny.
+- Testy: 12/12 JS sad; 27/29 Python (fitdecode chybí). Test skutečného Chromium připraven, ale binární prohlížeč chybí. Reálné HA Android a export ověřit.
+- EN: complete responsive charts, time/distance axis, uses existing ODO/GPS source, synchronized seek and cursor, shared SVG export layout; no 3D Mini behavior changes.
+
 ## 0.2.7 — poznámky, LAP a mapové zdroje / notes and map sources
 - Editace existující poznámky bez změny identity, originálu či LAP; společný chronologický seznam a jeden ovál na mapě pro jednoznačně spárovaný LAP. Zachovány samostatné značky a filtry.
 - Vnořené nastavení motocyklu, kompaktnější atribuce bez zmenšení loga; mobilní rozvržení.

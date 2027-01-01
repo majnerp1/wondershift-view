@@ -96,6 +96,10 @@ SQLite index `wondershift_rides.sqlite` v HA lze obnovit z archivu. Úpravy a po
 
 **Trvalé smazání jízdy řeš na úrovni souborů archivu a následnou obnovou indexu.** Pozor na související soubory a propojené záznamy. Přemístění originálu může narušit odkazy virtuálních úprav. Běžné prohlížení původní záznamy nemění; ručně potvrzená Live rekonstrukce může vytvořit nový soubor a nabízí samostatně potvrzovaný úklid.
 
+## Grafy analýzy
+
+Nad grafy vyber **Osa X → Čas / Vzdálenost**. Volba je společná a prohlížeč si ji pamatuje. Graf respektuje stávající zdroj délky jízdy: odometr z CAN (ODO), jinak GPS. Pro GPS se používá dosavadní kumulativní délka Replay podle segmentů (filtr drobných posunů), proto se může mírně lišit od délky v archivu. FIT vzdálenost zůstává samostatným parametrem, nemění prioritu zdrojů. Bez měřitelné vzdálenosti zůstane čas. Kliknutí v grafu posune přehrávání, oranžový kurzor odpovídá poloze; při zastávce může více časů ležet na stejné vzdálenosti (kliknutí volí konec zastávky, krajní body začátek/cíl). Pořízená data a Mini grafy 3D Replay se nemění. Statický výškový profil bez času zůstává podle vzdálenosti.
+
 ## Mapy a export
 
 Vlastní mapové zdroje mohou být XYZ, WMTS nebo WMS s atribucí. 3D používá MapLibre s terénem nebo volitelně Google Maps 3D s vlastním omezeným API klíčem. Mapové služby mají vlastní licenční a provozní podmínky.

@@ -40,3 +40,25 @@ Výchozí commit: [b989eade](https://github.com/majnerp1/wondershift-view/commit
 - `tests/map-settings.test.mjs`
 - `tests/test_fit_links_maps.py`
 - `tests/test_note_edit_027.py`
+
+## Funkční vydání 0.2.8
+Výchozí commit: [b588d76](https://github.com/majnerp1/wondershift-view/commit/b588d76ba722b91d78ba41b6eec70e1227da1532). Změněné nebo nové soubory (importy 3D, map a dashboard pouze revize cache):
+- `AGENTS.md`
+- `ARCHITEKTURA.md`
+- `CHANGELOG.md`
+- `DIFF_INDEX.md`
+- `README.cs.md`
+- `README.md`
+- `REGRESSION_TESTS.md`
+- `TODO.md`
+- `custom_components/wondershift_view/frontend/analysis-layout.js`
+- `custom_components/wondershift_view/frontend/replay-scenes.js`
+- `custom_components/wondershift_view/frontend/replay3d.js`
+- `custom_components/wondershift_view/frontend/ride-export.js`
+- `custom_components/wondershift_view/frontend/route-map.js`
+- `custom_components/wondershift_view/frontend/route-point-tooltip.js`
+- `custom_components/wondershift_view/frontend/wondershift-dashboard.js`
+- `custom_components/wondershift_view/frontend/wondershift-view-card.js`
+- `custom_components/wondershift_view/manifest.json`
+- `tests/analysis-layout.test.mjs`
+- `tests/browser-chart-geometry.mjs`

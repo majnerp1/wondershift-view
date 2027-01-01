@@ -98,6 +98,10 @@ The index is rebuilt from the archive and stored in HA as `wondershift_rides.sql
 
 To permanently delete a ride, manage its source files outside View and refresh the archive. Keep associated files and linked recordings in mind. Moving originals can break references in virtual edits. The optional explicit Live recovery can produce new reconstructed files and offers a separately confirmed cleanup; normal browsing does not modify original tracks.
 
+## Analysis charts
+
+Select **X axis → Time / Distance** above the charts. The browser remembers the shared choice. The chart follows the existing ride distance source (CAN odometer/ODO, otherwise GPS). GPS uses the existing cumulative Replay distance along segments (small movement filter), so it may differ slightly from archive distance. FIT distance remains a separate parameter and does not change source priority. Without measurable distance, time remains available. Click a chart to seek; the orange cursor follows playback. Several times can share the same distance at a stop (seeking selects its end, except start/finish). Source data and 3D Replay Mini charts remain unchanged. An untimed elevation profile retains its distance axis.
+
 ## Maps, Replay and export
 
 Use OpenStreetMap or configure XYZ, WMTS and WMS sources (with attribution). 3D uses MapLibre with terrain or optional Google Maps 3D using your own restricted API key. Map services have their own licensing and usage limits; their content is requested from their servers.

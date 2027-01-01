@@ -11,3 +11,6 @@ Výsledek zaznamenej s verzí HA, View, prohlížečem a skutečnými daty; test
 
 ## 0.2.7
 12/12 JS sad prošlo. Python 27/29 prošlo; dvě stávající FIT zkoušky nelze spustit bez fitdecode. Nová syntetická regrese: LAP na opakované poloze, propojený zdroj, editace/smazání, odmítnutí cizí poznámky a duplikátu, originál byte-identický. JS: filtry značek, nejednoznačnost, GPX/GeoJSON, vlastní mapy vs Google. Reálný HA/Android, mapa s logem ve videu a skutečné FIT zůstávají k praktické akceptaci.
+
+## 0.2.8
+12/12 JS sad prošlo (nově číselná geometrie SVG při 280–1000 px; vratná ODO/GPS osa podle summary.distance_source, zastávka, chybějící/vadná osa ODO, bez přepnutí zdroje; původní 3D sady beze změny). Python 27/29 prošlo, 2 stávající FIT testy blokuje chybějící fitdecode. Připraven test skutečného Chromium: node tests/browser-chart-geometry.mjs (playwright + CHROMIUM nebo /usr/bin/chromium); v tomto prostředí chybí binární Chromium, test se nepodařilo spustit. Reálné HA Android, otočení, kurzor, výběr a PDF/JPG čekají na akceptaci.

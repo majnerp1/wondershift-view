@@ -1,5 +1,6 @@
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.7";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.7";
+import {layoutChart} from "./analysis-layout.js?v=0.2.8";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.8";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.8";
 const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
 export function rideExportStem(start){
   const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";
@@ -325,9 +326,8 @@ async function chartPage(svg, width) {
   clone.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
   clone.style.width = `${size.width}px`;
   clone.style.height = `${size.height}px`;
-  const plot = clone.querySelector("svg");
-  plot.style.removeProperty("width");
-  plot.setAttribute("width", size.width - 82);
+  // Stejná číselná geometrie jako v detailu, s novou šířkou exportního listu.
+  layoutChart(clone,size.width);
   clone.style.cssText += ";color:#14222d;font-family:sans-serif;--primary-color:#0277bd;--divider-color:#d4dce4";
   const markup = new XMLSerializer().serializeToString(clone);
   const url = URL.createObjectURL(new Blob([markup], {type: "image/svg+xml;charset=utf-8"}));
