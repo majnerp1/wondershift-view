@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="custom_components/wondershift_view/frontend/wondershift-logo.png" alt="WonderShift" width="360">
+  <img src="custom_components/wondershift_view/brand/icon.png" alt="WonderShift WS" width="200">
 </p>
 
 # WonderShift View
