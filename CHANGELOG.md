@@ -2,6 +2,14 @@
 
 Release history / Historie verzí. Source diffs remain in Git. Historical test results describe their original environments, not current validation.
 
+## 0.2.10 — kompaktní Analýza / compact Analysis
+- Oprava skutečného mobilního přetékání ovladačů mapy z 0.2.9: zúžený grid, barvy blízko názvu podkladu, při úzké šířce zalomení; select i Info uvnitř šířky mapy.
+- Dva řádky Replay: Přehrát a dlouhý posuvník s časem nad ním, režim/délka a 3D Replay ve druhém řádku (zalomení podle šířky). Čas v malé světle oranžové bublině.
+- Jedna společná kompaktní oranžová bublina hodnot pod ovládáním, pevné buňky; černý text. Grafy mají stejně širokou bublinu s pevnými začátky X/Y a černým textem; pohybuje se pouze čára kurzoru.
+- Pouze UI, beze změny zdrojů, hodnot, časování, archivace, exportních licencí a 3D logiky.
+- 12/12 JS sad prošlo (pevná geometrie při seek/chybějícím vzorku, umístění času/3D, životní cyklus); 27/29 Python (fitdecode chybí). Test skutečného Chromium rozšířen o šířky 280–680 px, nelze spustit kvůli chybějícímu binárnímu prohlížeči. HA Android prakticky ověřit.
+- EN: bounded map controls, compact two-row Replay, shared orange telemetry panel and fixed black-text X/Y badges; data and 3D logic unchanged.
+
 ## 0.2.9 — vzhled Analýzy / Analysis UI
 - Nad mapou volba Trasa: původní modrá, červená, zelená; lokální preference, podklad se vejde do mobilní šířky. Barva platí i v obrazových exportech, nikoli v 3D, značkách, knize jízd či datových exportech. Při přepnutí se mapa obnoví, čas Replay zůstane.
 - Sbalená sekce Export; Osa X pod výběrem parametrů uvnitř rozbalovací sekce. 3D Replay samostatně.

@@ -1,6 +1,6 @@
-import {layoutChart} from "./analysis-layout.js?v=0.2.9";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.9";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.9";
+import {layoutChart} from "./analysis-layout.js?v=0.2.10";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.10";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.10";
 const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
 export function rideExportStem(start){
   const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";

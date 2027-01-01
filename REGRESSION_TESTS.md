@@ -18,3 +18,7 @@ Výsledek zaznamenej s verzí HA, View, prohlížečem a skutečnými daty; test
 
 ## 0.2.9
 12/12 JS sad prošlo. Doplněna syntetická regrese 2D replay: stejný DOM hodnot při změně hodnoty, zdroje CAN/GPS a chybějícím vzorku, X/Y na časové i vzdálenostní ose, bez oříznutí popisku po resize, barvy a přístupné ovladače mapy. 27/29 Python prošlo, 2 FIT testy blokuje chybějící fitdecode; Chromium znovu nelze spustit (chybí binární prohlížeč). Skutečná mobilní geometrie, Leaflet a obrazový export nebyly prověřeny v HA. Backend a 3D logika beze změny.
+
+
+## 0.2.10
+12/12 JS sad prošlo. Doplněna kontrola neměnné geometrie obou X/Y sloupců včetně chybějícího vzorku, umístění času nad sliderem a 3D vedle režimu, zachování callbacku a životního cyklu Replay. 27/29 Python prošlo; 2 FIT testy blokuje chybějící fitdecode. Chromium test rozšířen o mobilní šířky 280–680 px a skutečné CSS s dlouhým názvem podkladu, nelze jej spustit (binární Chromium chybí). HA Android a zobrazovaný export vyžadují praktické ověření.

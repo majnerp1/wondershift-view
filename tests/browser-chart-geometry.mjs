@@ -23,7 +23,7 @@ try{
  await page.goto("http://127.0.0.1:"+server.address().port);
  await page.evaluate(async()=>{
   await import("/wondershift-view-card.js");
-  const {layoutChart,chartDistance}=await import("/analysis-layout.js");
+  const {layoutChart,chartDistance,positionChartCursor}=await import("/analysis-layout.js");
   const card=new (customElements.get("wondershift-view-card"))();
   const panel=document.querySelector("#panel"),duration=17162;
   // 4177 syntetických časových vzorků: shodný rozsah jako regresní hlášení,
@@ -39,6 +39,33 @@ try{
    const event=new MouseEvent("click",{clientX:bounds.right+1,clientY:bounds.top+5});plot.dispatchEvent(event);
    return {count:line.points.numberOfItems,last:last.x,right:bounds.right,outer:outer.right,seek:window.seek,span:bounds.width};
   };
+  // Ověření skutečných CSS rozměrů s dlouhým nativním selectem mapy,
+  // bez načítání mapových dlaždic; stejný renderMap a CSS jako v HA.
+  window.uiCheck=async width=>{
+   const ui=new (customElements.get("wondershift-view-card"))();
+   ui.style.cssText=`display:block;width:${width}px`;document.body.append(ui);
+   ui.setConfig({mode:"detail",map_card:{base_maps:[{name:"Velmi dlouhé jméno mapového podkladu pro regresi",url:"https://example.invalid/{z}/{x}/{y}.png",infourl:"https://example.invalid",attribution:"Test"}]}});
+   ui._hass={states:{},language:"cs"};
+   if(!customElements.get("map-card"))customElements.define("map-card",class extends HTMLElement {});
+   window.loadCardHelpers=async()=>({createCardElement:()=>document.createElement("map-card")});
+   const map=document.createElement("div");map.className="analysis-map";ui.body.append(map);
+   await ui.renderMap(map,[{points:[[0,0],[1,1]],color:"#0277bd"}],[],[],[],false,{color:"#0277bd",change(){}});
+   const graph=document.createElement("div");ui.body.append(graph);
+   const summary={start_at:"2027-01-01T10:00:00Z",duration_s:100};
+   const vals={speed_auto:[[0,1],[20,123.4]],can:[[0,1]]};
+   const chosen=()=>[["speed_auto","Speed CAN / GPS","km/h"]];
+   ui.drawGraphs(graph,vals,summary,chosen(),()=>{});
+   const open=document.createElement("button");open.textContent="3D Replay";
+   const seek=ui.replay(map,graph,summary,[],vals,chosen,null,open);
+   const pill=graph.querySelector("[data-cursor-label]");
+   const geom=()=>[...pill.children].map(n=>[n.getAttribute("x"),n.getAttribute("width"),n.getAttribute("font-size")]);
+   const before=JSON.stringify(geom());seek(100);
+   const stable=before===JSON.stringify(geom());
+   const body=ui.body.getBoundingClientRect();
+   const within=[...ui.body.querySelectorAll(".analysis-map-controls,.analysis-map-header,.route-colors,.analysis-map-controls select,.replay-controls,.replay-mode,.replay-seek,.replay-values")].every(e=>{const r=e.getBoundingClientRect();return r.left>=body.left-.5&&r.right<=body.right+.5&&e.scrollWidth<=e.clientWidth+1;});
+   const arranged=open.parentElement.classList.contains("replay-mode")&&ui.body.querySelector(".replay-clock").parentElement.classList.contains("replay-seek");
+   ui.replayStop();ui.remove();return {within,stable,arranged};
+  };
   window.resizeCheck=width=>{
    panel.style.width=width+"px";const svg=panel.querySelector("svg");layoutChart(svg,width);
    const outer=svg.getBoundingClientRect(),plot=svg.querySelector("svg").getBoundingClientRect();
@@ -52,5 +79,6 @@ try{
  }
  assert.ok(Math.abs(await page.evaluate(()=>window.resizeCheck(320))-18)<1);
  assert.ok(Math.abs(await page.evaluate(()=>window.resizeCheck(680))-18)<1);
+ for(const width of [280,320,500,680]){const r=await page.evaluate(w=>window.uiCheck(w),width);assert.ok(r.within&&r.stable&&r.arranged,JSON.stringify(r));}
  console.log("PASS Chromium: 4177 vertices, complete plot, endpoint seek, time/distance, widths 280–1000 px and resize.");
 }finally{await browser?.close();server.close();}

@@ -1,11 +1,11 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.9";
-import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.9";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.9";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.9";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.9";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.9";
-import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.9";
-import { rideColor } from "./route-map.js?v=0.2.9";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.10";
+import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.10";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.10";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.10";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.10";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.10";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.10";
+import { rideColor } from "./route-map.js?v=0.2.10";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -28,22 +28,39 @@ class WonderShiftViewCard extends HTMLElement {
         .map-controls select { max-width: 100%; }
         .map-controls a { flex-shrink: 0; padding-block: 8px; }
         /* Pouze Analýza: záhlaví s volbou čáry, pod ním podklad bez přetečení. */
-        .analysis-map-controls { display:grid; min-width:0; gap:4px; }
-        .analysis-map-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 10px; }
-        .route-colors { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
-        .route-colors label { display:inline-flex; flex-direction:row; align-items:center; gap:3px; flex:none; }
+        /* Explicitní nulová minima zabrání, aby dlouhé nativní selecty nebo
+           radiogroup určovaly šířku implicitního grid sloupce na mobilu. */
+        .analysis-map, .analysis-map-controls { min-width:0; width:100%; max-width:100%; box-sizing:border-box; }
+        .analysis-map-controls { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+        .analysis-map-header { display:flex; flex-wrap:wrap; min-width:0; align-items:center; justify-content:flex-start; gap:4px 12px; }
+        .route-colors { display:inline-flex; flex-wrap:wrap; min-width:0; max-width:100%; align-items:center; gap:4px; }
+        .route-colors label { display:inline-flex; flex-direction:row; align-items:center; gap:2px; flex:none; }
         .route-colors input { margin:0; padding:0; }
         .route-swatch { display:inline-block; width:13px; height:13px; border-radius:2px; border:1px solid var(--divider-color,#aaa); }
-        .analysis-map-controls .map-controls select { flex:1; min-width:0; box-sizing:border-box; }
+        .analysis-map-controls .map-controls { min-width:0; width:100%; }
+        .analysis-map-controls .map-controls select { flex:1 1 0; width:0; min-width:0; max-width:100%; box-sizing:border-box; }
         .analysis-export summary { cursor:pointer; }
         .analysis-export .filters { padding-top:8px; }
         .analysis-axis { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding-top:8px; }
         .analysis-axis select { max-width:100%; min-width:0; }
-        /* Šířka i výška buňky jsou nezávislé na právě přehrávané hodnotě. */
-        .replay-values { flex-basis:100%; min-width:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:8px 12px; }
+        /* Dva řádky Replay: co nejdelší slider, čas v pevném místě nad ním,
+           režim a 3D vedle sebe; při nedostatku místa se druhý řádek zalomí. */
+        .replay-controls { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; }
+        .replay-row { display:flex; min-width:0; align-items:center; gap:8px; }
+        .replay-row button { flex:none; white-space:nowrap; }
+        .replay-play { width:5.5rem; box-sizing:border-box; }
+        .replay-seek { flex:1 1 0; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:1px; }
+        .replay-seek input[type="range"] { width:100%; min-width:0; box-sizing:border-box; padding:0; margin:0; }
+        .replay-clock { justify-self:center; font-size:11px; line-height:1.25; min-width:8ch; text-align:center; font-variant-numeric:tabular-nums; background:#fff0d6; color:#151515; padding:1px 5px; border-radius:3px; }
+        .replay-mode { flex-wrap:wrap; }
+        .replay-mode select { flex:1 1 10rem; width:0; min-width:0; max-width:100%; box-sizing:border-box; }
+        /* Jedna kompaktní společná bublina. Počet sloupců určuje výhradně
+           šířka panelu, nikoli délka aktuální hodnoty nebo její absence. */
+        .replay-values { min-width:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap:6px 8px; padding:6px; box-sizing:border-box; background:#fff0d6; color:#151515; border:1px solid #e09b32; border-radius:4px; font-size:11px; line-height:1.35; }
+        .replay-values:empty { display:none; }
         .replay-value { min-width:0; }
-        .replay-value-label { font-size:.85em; overflow-wrap:anywhere; color:var(--secondary-text-color); }
-        .replay-value-number { display:block; min-height:1.5em; line-height:1.5; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .replay-value-label { font-size:.95em; overflow-wrap:anywhere; }
+        .replay-value-number { display:block; min-height:1.5em; line-height:1.5; font-weight:500; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         button, select, input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
           border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; }
         button { cursor: pointer; }
@@ -201,7 +218,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), {
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.9", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.2.10", import.meta.url).href,
             options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -340,7 +357,7 @@ class WonderShiftViewCard extends HTMLElement {
       this.replay3dSession=null;session.close?.();button.disabled=false;this.flushReplayRefresh();
     };
     try{
-      const mod=await import("./replay3d.js?v=0.2.9");
+      const mod=await import("./replay3d.js?v=0.2.10");
       if(this.replay3dSession!==session||!button.isConnected){close();return;}
       const dispose=await mod.openReplay(this.body,{...options,settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close});
       if(this.replay3dSession!==session||!button.isConnected){dispose?.();close();return;}
@@ -1164,13 +1181,16 @@ class WonderShiftViewCard extends HTMLElement {
     const mapDetails=this.element(this.body,"details");
     this.element(mapDetails,"summary",this.t("Vybrat značky na mapě","Select map markers"));
     const mapControls = this.element(mapDetails, "fieldset");
-    const map = this.element(this.body, "div");
+    const map = this.element(this.body, "div");map.className="analysis-map";
     map.addEventListener("wondershift-map-ready", event => { map.exportMap = event.detail; });
     const selectedMarkers = new Map();
     const visibleMarkers = () => mergeLapMarkers(markers.filter(item => selectedMarkers.get(item.properties.kind)?.checked),pairs);
     const samples = this.state.attributes.route_points || [];
+    // Tlačítko má původní dostupnost i callback. Replay jej jen přesune
+    // vedle volby režimu; při neplatné délce zůstane v původním místě.
+    let open3d=null;
     if(summary.has_timestamps && samples.some(p=>p[2])){
-      const open=this.element(this.body,"button","3D Replay");
+      const open=this.element(this.body,"button","3D Replay");open3d=open;
       open.onclick=()=>this.openRideReplay(open,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>eventKinds.includes(m.properties.kind))});
     }
     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),true,()=>drawMap());
@@ -1271,7 +1291,7 @@ class WonderShiftViewCard extends HTMLElement {
     }
     graphDetails.hidden = axisLabel.hidden = selectedGraphs.size === 0;
     drawGraphs();
-    seek=this.replay(map,graphPanel,summary,samples,speedSeries,chosenGraphs,graphDistance);
+    seek=this.replay(map,graphPanel,summary,samples,speedSeries,chosenGraphs,graphDistance,open3d);
     // Při otočení telefonu přepočítat pouze rozměry plotů, nikoli data/cursor.
     if(typeof ResizeObserver!=="undefined"){
       let lastWidth=graphPanel.clientWidth;
@@ -1406,31 +1426,41 @@ class WonderShiftViewCard extends HTMLElement {
       cursor.dataset.replayAxis=replayAxis;
       cursor.dataset.replayKey=replayKey||"";
       cursor.dataset.xDivisor=String(xDivisor);cursor.dataset.xUnit=xUnit;
-      // Jeden popisek X/Y na graf, aktualizuje jej stejný vzorek jako Replay.
+      // Pevné dva sloupce X/Y nad grafem; šířka i písmo nezávisí na
+      // okamžitém vzorku. Rezerva vychází z celého rozsahu os a jednotek.
       const pill=node(svg,"g",{"pointer-events":"none",visibility:"hidden"});
-      pill.dataset.cursorLabel="1";pill.dataset.fraction="0";
+      pill.dataset.cursorLabel="1";
+      const fullX=new Intl.NumberFormat(locale,{minimumFractionDigits:xUnit==="km"?3:2,maximumFractionDigits:xUnit==="km"?3:2}).format(end/xDivisor);
+      pill.dataset.characters=String(Math.max(16,3+fullX.length+1+xUnit.length,
+        5+this.display(low,yUnit).length,5+this.display(high,yUnit).length));
       node(pill,"rect",{x:0,y:2,width:1,height:23,rx:4,fill:"#fff0d6",stroke:"#e09b32","stroke-width":.6});
-      node(pill,"text",{x:0,y:17,"text-anchor":"middle",fill:"#8a4800","font-size":11});
+      for(const field of ["X","Y"])node(pill,"text",{x:0,y:17,"text-anchor":"start",fill:"#151515","font-size":11,"font-variant-numeric":"tabular-nums"},field+": —");
       plot.addEventListener("click",event=>{const rect=plot.getBoundingClientRect();if(rect.width)seek(Math.max(0,Math.min(end,(event.clientX-rect.left)/rect.width*end)));});
       plot.style.cursor="crosshair";
     }
     layoutChart(svg,panel.clientWidth||320);
   }
 
-  replay(map,panel,summary,samples,series,chosen,graphDistance=null) {
+  replay(map,panel,summary,samples,series,chosen,graphDistance=null,open3d=null) {
     const start=Date.parse(summary.start_at),duration=summary.duration_s;
     if(!Number.isFinite(start)||!Number.isFinite(duration)||duration<=0) return ()=>{};
     const points=samples.filter(p=>Number.isFinite(Date.parse(p[2]))).map(p=>[(Date.parse(p[2])-start)/1000,p]).sort((a,b)=>a[0]-b[0]);
     const timeline=distanceTimeline(timedRoute(samples,start));
-    const box=document.createElement("div");box.className="filters";map.after(box);
-    const play=this.element(box,"button",this.t("Přehrát","Play"));
-    const slider=this.element(box,"input");slider.type="range";slider.min="0";slider.max=String(duration);slider.step="0.1";slider.value="0";slider.style.flex="1";slider.setAttribute("aria-label",this.t("Čas jízdy","Ride time"));
-    const speed=this.element(box,"select");for(const rate of [.25,.5,1,2,5,10,30,60,120,240])this.element(speed,"option",rate+"×").value=String(rate);
+    // Změna pouze stromu UI: původní časování, slider i režimy se nemění.
+    const box=document.createElement("div");box.className="replay-controls";map.after(box);
+    const row=this.element(box,"div");row.className="replay-row";
+    const play=this.element(row,"button",this.t("Přehrát","Play"));play.className="replay-play";
+    const seekBox=this.element(row,"div");seekBox.className="replay-seek";
+    const clock=this.element(seekBox,"span");clock.className="replay-clock";
+    const slider=this.element(seekBox,"input");slider.type="range";slider.min="0";slider.max=String(duration);slider.step="0.1";slider.value="0";slider.setAttribute("aria-label",this.t("Čas jízdy","Ride time"));
+    const mode=this.element(box,"div");mode.className="replay-row replay-mode";
+    const speed=this.element(mode,"select");for(const rate of [.25,.5,1,2,5,10,30,60,120,240])this.element(speed,"option",rate+"×").value=String(rate);
     for(const n of [60,120,300])this.element(speed,"option",this.t("Délka","Duration")+" "+n/60+" min").value="duration:"+n;
     for(const n of [60,120,300])this.element(speed,"option",this.t("Podle vzdálenosti","By distance")+" "+n/60+" min").value="linear:"+n;
     speed.value=localStorage.getItem("wondershift-replay2d-rate")||"1";if(!speed.value)speed.value="1";
     speed.onchange=()=>localStorage.setItem("wondershift-replay2d-rate",speed.value);
-    const clock=this.element(box,"span"), values=this.element(box,"div");values.className="replay-values";
+    if(open3d)mode.append(open3d);
+    const values=this.element(box,"div");values.className="replay-values";
     // Buňky vytváříme jen při změně výběru, nikoli při každém 100ms kroku.
     let fields=[];
     let timer=null,at=0,last=0;
@@ -1472,7 +1502,7 @@ class WonderShiftViewCard extends HTMLElement {
         // tolerancí jako pod mapou; při mezeře zobrazit pomlčku, ne interpolaci.
         const unit=cursor.dataset.xUnit, actual=x/1000*Number(cursor.dataset.replayDuration)/Number(cursor.dataset.xDivisor);
         const formatted=new Intl.NumberFormat(this.t("cs-CZ","en-US"),{maximumFractionDigits:unit==="km"?3:2}).format(actual);
-        positionChartCursor(cursor.parentElement.parentElement,x/1000,`X: ${formatted} ${unit} · Y: ${current.get(cursor.dataset.replayKey)||"—"}`);
+        positionChartCursor(cursor.parentElement.parentElement,`X: ${formatted} ${unit}`,`Y: ${current.get(cursor.dataset.replayKey)||"—"}`);
       }
       const row=nearest(points,at)?.[1];
       map.exportMap?.getContainer().dispatchEvent(new CustomEvent("wondershift-replay-position",{detail:row?[row[1],row[0]]:null}));

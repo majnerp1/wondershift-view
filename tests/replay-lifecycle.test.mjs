@@ -26,7 +26,7 @@ card.hass=ha(structuredClone(r));assert.equal(renders,1);
 // A real 2D replay instance (DOM stub) must survive state refresh.
 const map=new Element(),panel=new Element();
 card.replay(map,panel,r.attributes.summary,r.attributes.route_points,{},()=>[]);
-const play=map.next.children[0];play.onclick();
+const play=map.next.children[0].children[0];play.onclick();
 assert.equal(card.replay2dPlaying,true);
 card.hass=ha(ride("A",2));card.hass=ha(ride("A",3));assert.equal(renders,1);
 assert.equal(card.state.attributes.route_points[0][3],1);

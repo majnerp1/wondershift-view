@@ -69,3 +69,9 @@ Výchozí commit: [b588d76](https://github.com/majnerp1/wondershift-view/commit/
 - `wondershift-view-card.js`: layout ovladačů, volitelná změna barvy pouze detailu, zanoření exportů a osy, stabilní DOM hodnot, údaje kurzoru. `analysis-layout.js`: paleta a geometrie popisku. `ride-export.js`: respekt výšky grafu.
 - Manifest 0.2.9 a verze URL importů; ostatní JS moduly pouze cache-busting. Žádné backendové funkční změny.
 - Testy `analysis-layout.test.mjs`, `map-layer-actions.test.mjs`; README CZ/EN, ARCHITEKTURA, CHANGELOG, TODO, REGRESSION_TESTS, DIFF_INDEX.
+
+
+## Funkční vydání 0.2.10 (pouze vzhled)
+- Základ main `811a7504cfe6dda46c419d11f213cd94071d3de2`, ověřeno 79 Git blobů, ZIP 0.2.9 shodný.
+- `wondershift-view-card.js`: omezení šířky mapových ovladačů, dva řádky Replay se stávajícím 3D tlačítkem, jedna oranžová bublina, černý text a pevné X/Y sloupce. `analysis-layout.js`: geometrie pevného popisku, nezávislá na kurzoru. 
+- Manifest 0.2.10 a URL importů (ostatní moduly pouze cache-busting). Testy `analysis-layout.test.mjs`, `replay-lifecycle.test.mjs`, `browser-chart-geometry.mjs`; README CZ/EN, ARCHITEKTURA, CHANGELOG, TODO, REGRESSION_TESTS, DIFF_INDEX.

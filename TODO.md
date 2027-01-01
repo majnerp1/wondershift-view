@@ -12,3 +12,6 @@
 
 - [x] 0.2.9: barevná trasa, sbalený export, osa X uvnitř parametrů, stabilní hodnoty Replay, oranžové X/Y u kurzoru.
 - [ ] Prakticky ověřit 0.2.9 na HA Android v obou orientacích: mapová volba včetně zimní mapy, bez horizontálního přetečení; návrat k uložené barvě, PDF/JPG; sbalený export a výběr osy, chování pomlčky/CAN/GPS a čitelnost X/Y na krajích grafu, 3D beze změny.
+
+- [x] 0.2.10: po mobilním testu zúžení mapových ovladačů, čas nad posuvníkem, 3D vedle režimu, jedna oranžová bublina s černým textem a pevné X/Y popisky.
+- [ ] Ověřit HA Android: žádné horizontální přetečení na výšku ani při otočení, šířka posuvníku, stabilita bublin ve všech režimech a při mezerách, PDF/JPG, funkčnost 3D.

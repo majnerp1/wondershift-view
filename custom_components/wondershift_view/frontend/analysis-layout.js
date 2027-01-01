@@ -116,26 +116,25 @@ export function routeColor(value){
   return routeColors.some(([color])=>color===value)?value:routeColors[0][0];
 }
 
-/** Poloha popisku v číselných SVG jednotkách nad plotem. Odhad šířky
- * 11px písma bez měření DOM v každém kroku; okraje omezují i krajní body.
- * Volání bez nového vzorku pouze přepočte geometrii (resize/export). */
-export function positionChartCursor(svg,fraction,content){
+/** Stejná bublina a pevné začátky X/Y na všech grafech. Velikost písma
+ * vychází z předem určené rezervy znaků a šířky panelu, ne aktuální hodnoty.
+ * 420 px je prezentační maximum, 6,8 px konzervativní odhad šířky znaku
+ * při 11px fontu. Bez DOM měření; resize a export používají stejnou geometrii. */
+export function positionChartCursor(svg,xText,yText){
   const pill=Array.from(svg.children).find(node=>node.dataset.cursorLabel!==undefined);
   if(!pill)return;
-  const [rect,label]=pill.children;
-  if(content!==undefined){
-    pill.dataset.fraction=String(fraction);label.textContent=content;
+  const [rect,xLabel,yLabel]=pill.children;
+  if(xText!==undefined){
+    xLabel.textContent=xText;yLabel.textContent=yText;
     pill.setAttribute("visibility","visible");
   }
-  if(!label.textContent)return;
-  const width=Number(svg.dataset.chartWidth)||320,plot=svg.children[0];
-  const margin=Math.min(Number(plot.dataset.left),Math.max(0,width-19));
-  const span=Math.max(1,width-margin-18);
-  const desired=label.textContent.length*6.8+12;
-  const box=Math.min(desired,Math.max(1,width-4));
-  const center=Math.min(width-2-box/2,Math.max(2+box/2,margin+span*Number(pill.dataset.fraction)));
-  rect.setAttribute("x",center-box/2);rect.setAttribute("width",box);
-  label.setAttribute("x",center);
-  // Jen výjimečně (velmi malý panel) zmenšit písmo, aby text nevytekl.
-  label.setAttribute("font-size",Math.min(11,11*Math.max(1,box-12)/Math.max(1,desired-12)));
+  const width=Number(svg.dataset.chartWidth)||320;
+  const box=Math.min(420,Math.max(1,width-4)),left=(width-box)/2;
+  const padding=Math.min(6,box/8),half=box/2;
+  const characters=Number(pill.dataset.characters)||16;
+  const font=Math.min(11,11*Math.max(1,half-2*padding)/(characters*6.8));
+  rect.setAttribute("x",left);rect.setAttribute("width",box);
+  for(const [label,x] of [[xLabel,left+padding],[yLabel,left+half+padding]]){
+    label.setAttribute("x",x);label.setAttribute("font-size",font);
+  }
 }
