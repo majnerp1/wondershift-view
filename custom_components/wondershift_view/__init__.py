@@ -10,7 +10,7 @@ from homeassistant.components import mqtt
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ConfigEntryNotReady
 import voluptuous as vol
 
 from .archive import Archive, read_ride
@@ -19,6 +19,7 @@ from . import live_recovery
 from .vehicle_profiles import validate
 from .map_sources import validate_maps
 from .record_links import validate_links
+from .archive_metadata import migrate_archive_metadata, write_archive_metadata
 from homeassistant.helpers.storage import Store
 
 DOMAIN = "wondershift_view"
@@ -174,7 +175,9 @@ async def async_vehicle_profiles(hass, connection, msg):
     try:
         async with runtime.lock:
             data=validate(msg["data"])
-            await runtime.profile_store.async_save(data)
+            # Změnu zveřejníme až po ověřeném atomickém zápisu na NAS.
+            await hass.async_add_executor_job(write_archive_metadata, runtime.archive.root, "vehicles", data)
+            runtime.profiles=data
             runtime.catalog.set_profiles(data)
         connection.send_result(msg["id"],data)
     except (ValueError,TypeError,KeyError,AttributeError,OSError) as exc:
@@ -199,22 +202,25 @@ async def async_view_settings(hass, connection, msg):
     try:
         async with runtime.lock:
             if action!="get":
-                data=dict(runtime.settings)
-                if action=="maps":data["maps"]=validate_maps(msg["data"]["maps"])
+                if action=="maps":
+                    # Mapové definice zůstávají lokální konfigurací HA.
+                    data=dict(runtime.settings)
+                    data["maps"]=validate_maps(msg["data"]["maps"])
+                    await runtime.settings_store.async_save(data)
+                    runtime.settings=data
                 else:
+                    # Stejná validace vazeb i neaktivních záznamů jako dříve.
                     rides=await hass.async_add_executor_job(runtime.archive.list)
-                    data["links"]=validate_links(msg["data"]["links"],rides,runtime.settings.get("links",{}))
-                await runtime.settings_store.async_save(data)
-                runtime.settings=data
-                runtime.archive.links=data["links"]
-                if action=="links":
+                    links=validate_links(msg["data"]["links"],rides,runtime.archive.links)
+                    await hass.async_add_executor_job(write_archive_metadata, runtime.archive.root, "links", links)
+                    runtime.archive.links=links
                     rides=await hass.async_add_executor_job(runtime.archive.list)
                     runtime.catalog.update(rides,None)
                     key=runtime.selected.native_value
                     if key:
                         detail=await hass.async_add_executor_job(runtime.archive.detail,key)
                         runtime.selected.update(key,detail)
-            connection.send_result(msg["id"],runtime.settings)
+            connection.send_result(msg["id"],{**runtime.settings,"links":runtime.archive.links})
     except (ValueError,TypeError,KeyError,AttributeError,OSError) as exc:
         connection.send_error(msg["id"],"invalid_settings",str(exc))
 
@@ -250,14 +256,20 @@ class ArchiveRuntime:
 async def async_setup_entry(hass, entry):
     archive = Archive(entry.data["archive_path"], hass.config.path("wondershift_rides.sqlite"),
                       ZoneInfo(hass.config.time_zone))
-    runtime = entry.runtime_data = ArchiveRuntime(hass, archive)
+    runtime = ArchiveRuntime(hass, archive)
     runtime.settings_store = Store(hass, 1, "wondershift_view.settings")
-    runtime.settings = await runtime.settings_store.async_load() or {"maps":[],"links":{}}
-    runtime.settings.setdefault("maps",[])
-    runtime.settings.setdefault("links",{})
-    archive.links=runtime.settings["links"]
-    runtime.profile_store = Store(hass, 1, "wondershift_view.vehicles")
-    runtime.profiles = await runtime.profile_store.async_load() or {"profiles":[],"overrides":{}}
+    # Stará úložiště slouží pouze jednorázové migraci. Při chybě HA setup zopakuje;
+    # neotevřeme přitom prázdný archiv místo nedostupného nebo poškozeného.
+    try:
+        runtime.settings, archive.links, runtime.profiles, conflict = await migrate_archive_metadata(
+            archive.root, hass.async_add_executor_job, runtime.settings_store,
+            Store(hass, 1, "wondershift_view.vehicles"),
+            Store(hass, 1, "wondershift_view.metadata_migration_backup"))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, HomeAssistantError) as exc:
+        raise ConfigEntryNotReady("WonderShift archive metadata unavailable; check NAS and migration") from None
+    if conflict:
+        LOGGER.warning("WonderShift: conflicting legacy metadata retained in HA migration backup; archive takes precedence")
+    entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor", "button"])
     hass.services.async_register(DOMAIN, "select_ride", runtime.select,
                                  schema=vol.Schema({vol.Required("ride_id"): str}))

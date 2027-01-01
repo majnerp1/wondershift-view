@@ -75,3 +75,11 @@ Výchozí commit: [b588d76](https://github.com/majnerp1/wondershift-view/commit/
 - Základ main `811a7504cfe6dda46c419d11f213cd94071d3de2`, ověřeno 79 Git blobů, ZIP 0.2.9 shodný.
 - `wondershift-view-card.js`: omezení šířky mapových ovladačů, dva řádky Replay se stávajícím 3D tlačítkem, jedna oranžová bublina, černý text a pevné X/Y sloupce. `analysis-layout.js`: geometrie pevného popisku, nezávislá na kurzoru. 
 - Manifest 0.2.10 a URL importů (ostatní moduly pouze cache-busting). Testy `analysis-layout.test.mjs`, `replay-lifecycle.test.mjs`, `browser-chart-geometry.mjs`; README CZ/EN, ARCHITEKTURA, CHANGELOG, TODO, REGRESSION_TESTS, DIFF_INDEX.
+
+## 0.2.11 — skutečné rozdíly oproti 0.2.10 (main 8a926d0)
+- `archive_metadata.py` (nový): načtení, ověření, atomický zápis dvou NAS JSON a jednorázová migrace včetně bezpečného konfliktu.
+- `__init__.py`: výhradní zápis vazeb/profilů na NAS, HA map Store oddělený, původní WebSocket kontrakt, admin zámek a nový setup s bezpečným opakováním; `vehicle_profiles.py` pouze oprava docstringu.
+- `frontend/wondershift-view-card.js`, `frontend/view-settings.js`: sjednocený řádek podkladu (Kniha jízd/Analýza), společný panel aktivních propojení s počtem, admin editace a CZ/EN.
+- `manifest.json`: verze 0.2.11; `frontend/{replay-scenes,replay3d,ride-export,route-map,route-point-tooltip,wondershift-dashboard}.js` pouze verze URL importů/cache-busting.
+- Testy: nový `test_archive_metadata.py`; rozšířené `map-layer-actions.test.mjs`, `map-settings.test.mjs`, `browser-chart-geometry.mjs`.
+- Dokumentace: README CZ/EN, ARCHITEKTURA, CHANGELOG, TODO, REGRESSION_TESTS, DIFF_INDEX. Žádné změny parseru, SQLite schématu, logiky zdrojů, exportu, 3D ani CAN. Reálný HA/NAS a prohlížeč čekají na kontrolu.

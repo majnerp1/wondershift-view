@@ -53,3 +53,12 @@ assert.deepEqual(radios.map(r=>r.value),routeColors.map(c=>c[0]));
 assert.equal(config.entities[0].geojson.color,"#c62828");
 radios[2].checked=true;radios[2].onchange();assert.equal(chosen,"#15803d");
 console.log("PASS analysis route colors, default fallback and accessible radio controls.");
+
+// Kniha jízd používá stejný pružný řádek select + Info, bez ovládání barvy.
+await card.renderMap(host,[{points:[[14,50],[14.1,50.1]],color:"#ff0000"}],[],[]);
+const listControls=host.children[0];
+assert.equal(listControls.className,"analysis-map-controls");
+assert.equal(listControls.children[0].children.length,1);
+assert.deepEqual(listControls.children[1].children.map(e=>e.tag),["select","a"]);
+assert.equal(config.entities[0].geojson.color,"#ff0000");
+console.log("PASS list map layout and original route color.");

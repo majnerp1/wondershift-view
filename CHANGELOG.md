@@ -2,6 +2,12 @@
 
 Release history / Historie verzí. Source diffs remain in Git. Historical test results describe their original environments, not current validation.
 
+## 0.2.11 — přenosný archiv a doladění View / portable archive and View layout
+- Kniha jízd: společný pružný řádek mapového podkladu a Info jako v Analýze, barvy tras beze změny.
+- Propojené záznamy: jeden rozbalovací přehled s počtem aktivních doplňků, zalamováním cest a původním editorem pouze pro správce (CZ/EN).
+- Vazby a profily: samostatné soubory v kořeni archivu, ověřená atomická migrace, existující NAS má přednost, konflikt uschován v oddělené neaktivní záloze HA. Mapy a obnovitelný index v HA beze změny; zdroje, časování, originály a autorizace beze změny.
+- Ride list shares the Analysis map control layout; a single linked-records disclosure includes count and existing controls. Links and vehicle profiles migrate to separate portable JSON files, preserving source and matching logic.
+
 ## 0.2.10 — kompaktní Analýza / compact Analysis
 - Oprava skutečného mobilního přetékání ovladačů mapy z 0.2.9: zúžený grid, barvy blízko názvu podkladu, při úzké šířce zalomení; select i Info uvnitř šířky mapy.
 - Dva řádky Replay: Přehrát a dlouhý posuvník s časem nad ním, režim/délka a 3D Replay ve druhém řádku (zalomení podle šířky). Čas v malé světle oranžové bublině.

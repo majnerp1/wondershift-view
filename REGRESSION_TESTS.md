@@ -22,3 +22,8 @@ Výsledek zaznamenej s verzí HA, View, prohlížečem a skutečnými daty; test
 
 ## 0.2.10
 12/12 JS sad prošlo. Doplněna kontrola neměnné geometrie obou X/Y sloupců včetně chybějícího vzorku, umístění času nad sliderem a 3D vedle režimu, zachování callbacku a životního cyklu Replay. 27/29 Python prošlo; 2 FIT testy blokuje chybějící fitdecode. Chromium test rozšířen o mobilní šířky 280–680 px a skutečné CSS s dlouhým názvem podkladu, nelze jej spustit (binární Chromium chybí). HA Android a zobrazovaný export vyžadují praktické ověření.
+
+## 0.2.11
+- Python: 31/33 úspěšně; 2 existující FIT testy blokuje nedostupná závislost fitdecode. Nové 4 migrační testy prošly (restart, přenos, obnovení indexu, konflikt, opakování, selhání zápisu/úklidu, poškozený soubor a prázdný archiv).
+- JS: 12/12 sad, včetně společné geometrie ovladačů v DOM double, původní barvy Knihy jízd, sjednocení panelu, nulového počtu a read-only EN. Skutečný Chromium test je připraven i pro Knihu jízd, zde neproveden: chybí binární executable chromium.
+- Reálná migrace na HA/NAS a telefon v obou orientacích dosud neověřeny; před aktualizací zálohuj NAS i HA. Žádné skutečné VIN/MAC nebo záznamy v nových testech.

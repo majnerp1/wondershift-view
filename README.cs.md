@@ -92,7 +92,11 @@ Pro online entity jsou připraveny volitelné ukázky [dashboard-auto.yaml](dash
   Pesky/2026/prochazka.fit
 ```
 
-SQLite index `wondershift_rides.sqlite` v HA lze obnovit z archivu. Úpravy a poznámky se ukládají odděleně do `wondershift-edits.json` a `wondershift-notes.json`. Propojení a mapové zdroje jsou součástí nastavení HA. Zálohuj tedy archiv i konfiguraci HA. Úpravy, poznámky a výslovná obnova nedokončené Live jízdy vyžadují právo zápisu.
+SQLite index `wondershift_rides.sqlite` v HA lze obnovit z archivu. Originály se nemění. V kořeni archivu jsou čtyři samostatné soubory: `wondershift-edits.json` (virtuální úpravy), `wondershift-notes.json` (poznámky), `wondershift-links.json` (propojené záznamy, časové posuny a volby zdrojů) a `wondershift-vehicles.json` (profily, historie přiřazení a ruční přiřazení jízd). Prázdné soubory vzniknou až při prvním zápisu. Definice map a konfigurace integrace zůstávají v HA, lokální preference zobrazení v prohlížeči.
+
+Při aktualizaci na 0.2.11 se původní vazby a profily automaticky přenesou. Zápis na NAS je atomický a ověřený opětovným přečtením před odstraněním starých hodnot z aktivního nastavení HA. Existující data archivu mají přednost; rozdílné staré hodnoty zůstanou v neaktivní záloze HA `wondershift_view.metadata_migration_backup`. Při chybě čtení či migrace HA opakuje inicializaci místo nahrazení dat prázdnými. Před aktualizací zálohuj celý archiv i konfiguraci HA; migrace a úpravy vyžadují právo zápisu. Do archivu má zapisovat jediná instance HA. Při návratu ke starší verzi obnov společně zálohu archivu a HA před aktualizací; starší View nové soubory neumí číst.
+
+Rozhraní podporuje češtinu a angličtinu (pro ostatní jazyky HA anglická varianta). Další jazyky vyžadují doplnit překlady frontendu i integrační soubory překladů HA; rozhraní zatím nemá jeden univerzální katalog překladů.
 
 **Trvalé smazání jízdy řeš na úrovni souborů archivu a následnou obnovou indexu.** Pozor na související soubory a propojené záznamy. Přemístění originálu může narušit odkazy virtuálních úprav. Běžné prohlížení původní záznamy nemění; ručně potvrzená Live rekonstrukce může vytvořit nový soubor a nabízí samostatně potvrzovaný úklid.
 

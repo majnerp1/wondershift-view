@@ -94,7 +94,11 @@ For example:
   Walking/2026/walk.fit
 ```
 
-The index is rebuilt from the archive and stored in HA as `wondershift_rides.sqlite`. View reads original records; virtual edits and notes are stored separately in `wondershift-edits.json` and `wondershift-notes.json` beside the archive. HA settings (including links and map sources) are separate; back up the archive and HA configuration. Write access is required for archive-side edits, notes and explicit Live recovery.
+The index is rebuilt from the archive and stored in HA as `wondershift_rides.sqlite`. Original records are unchanged. The archive root holds four separate metadata files: `wondershift-edits.json` (virtual edits), `wondershift-notes.json` (notes), `wondershift-links.json` (linked recordings, offsets and source choices), and `wondershift-vehicles.json` (profiles, assignment history and manual assignments). Empty metadata files are created on the first write. Map definitions and integration configuration remain in HA, local display preferences in the browser.
+
+On upgrading to 0.2.11, legacy links and motorcycle profiles migrate automatically: atomic NAS write and read-back verification before removing legacy data from active HA settings. If archive data already exists it takes precedence; conflicting legacy data is retained in the inactive HA store `wondershift_view.metadata_migration_backup`. If metadata cannot be read or migrated, setup retries rather than treating it as empty. Back up the entire archive and HA configuration before upgrading; provide write access for migration and edits. Use only one writing HA instance per archive. To downgrade, restore the pre-upgrade HA backup and archive backup together; an older View does not read the new metadata files.
+
+The interface supports Czech and English (English fallback for other HA languages). New languages require additional frontend translations and HA integration translation files; the entire interface is not yet a general translation catalogue.
 
 To permanently delete a ride, manage its source files outside View and refresh the archive. Keep associated files and linked recordings in mind. Moving originals can break references in virtual edits. The optional explicit Live recovery can produce new reconstructed files and offers a separately confirmed cleanup; normal browsing does not modify original tracks.
 

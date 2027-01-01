@@ -1,4 +1,4 @@
-"""Oddělená konfigurace View, žádný zápis do archivu jízd."""
+"""Validace profilů View nezávislá na úložišti; originální jízdy se nemění."""
 from datetime import datetime
 import re
 

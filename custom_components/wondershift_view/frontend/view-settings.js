@@ -4,7 +4,7 @@ function linkError(error,t){
   const raw=error?.message||String(error);
   return t(messages[raw]||raw,raw);
 }
-/** Nastavení na serveru HA; klíče se neserializují do dashboardu ani do senzoru. */
+/** Stejné WebSocket rozhraní: mapy v HA, vazby na NAS; klíče nepatří do dashboardu ani senzoru. */
 export const settingsRequest=(hass,action="get",data)=>hass.callWS({type:"wondershift_view/settings",action,...(data?{data}:{})});
 export function sourceURL(s){return String(s.url||"").replaceAll("{api_key}",encodeURIComponent(s.api_key||"")).replaceAll("{key}",encodeURIComponent(s.api_key||"")).replaceAll("{TileMatrix}","{z}").replaceAll("{TileCol}","{x}").replaceAll("{TileRow}","{y}");}
 export function mapSources(config,settings){
@@ -117,9 +117,19 @@ export function settingsPanel(parent,hass,config,updated,t){
     }catch(e){status.textContent=e.message;loaded=false;}
   };
 }
-export function linksPanel(parent,hass,ride,rides,refresh,t){
-  if(!ride.start_at||!ride.duration_s)return;
-  const box=el(parent,"details");el(box,"summary",t("Propojené časované záznamy","Linked timed records"));
+export function linksPanel(parent,hass,ride,rides,refresh,t,linkedSources=[]){
+  // Počet skutečně aktivních doplňků; bez času nebo oprávnění stále zobrazíme přehled.
+  const canEdit=Boolean(hass.user?.is_admin&&ride.start_at&&ride.duration_s);
+  if(!canEdit&&!linkedSources.length)return;
+  const box=el(parent,"details");
+  el(box,"summary",t("Propojené záznamy","Linked records")+" ("+linkedSources.length+")");
+  box.style.minWidth="0";box.style.overflowWrap="anywhere";
+  if(linkedSources.length){
+    el(box,"div",t("Doplněno z:","Linked from:"));
+    for(const source of linkedSources)el(box,"div",source);
+  }
+  if(!canEdit)return;
+  // Chyba načtení editoru nesmí odstranit již známý přehled.
   const content=el(box,"div");let loaded=false;
   box.ontoggle=async()=>{
     if(!box.open||loaded)return;loaded=true;
@@ -139,12 +149,12 @@ export function linksPanel(parent,hass,ride,rides,refresh,t){
         el(wrap,"span"," "+r.id+" · "+new Date(r.start_at).toLocaleString());
         const offset=el(wrap,"input");offset.type="number";offset.min="-86400";offset.max="86400";offset.step="0.1";offset.value=old?.offset||0;offset.title=t("Časový posun (s)","Time shift (s)");offset.style.width="6em";rows.push({id:r.id,check,offset});
       }
-      const label=el(content,"label",t("Zdroj polohy","Position source")+" ");const pos=el(label,"select");
+      const label=el(content,"label",t("Zdroj polohy","Position source")+" ");const pos=el(label,"select");pos.style.maxWidth="100%";
       el(pos,"option",t("Automaticky: hlavní, jinak doplněk","Auto: main, else linked")).value="auto";el(pos,"option",t("Hlavní záznam","Main record")).value="main";
       for(const r of candidates)el(pos,"option",r.id).value=r.id;pos.value=spec.position||"auto";
       const choices={};
       for(const [k,l] of [["height",t("Výška","Altitude")],["gps",t("Rychlost GPS","GPS speed")],["speed_auto",t("Rychlost (souhrn)","Speed (overview)")]]){
-        const label=el(content,"label",l+" "),select=el(label,"select");
+        const label=el(content,"label",l+" "),select=el(label,"select");select.style.maxWidth="100%";
         el(select,"option",t("Automaticky","Auto")).value="auto";el(select,"option",t("Hlavní záznam","Main record")).value="main";
         for(const r of candidates)el(select,"option",r.id).value=r.id;select.value=spec.parameters?.[k]||"auto";choices[k]=select;
       }

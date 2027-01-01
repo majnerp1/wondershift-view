@@ -57,3 +57,10 @@ Požadavky uživatele: odlišit trasu od modrých běžkařských stop; omezit o
 
 ## 0.2.10 – doladění vzhledu po mobilním testu uživatele (1. 1. 2027)
 Snímky 0.2.9 potvrdily přetékání mapového selectu a radiogroup na výšku, pohyb a změnu šířky oranžových bublin grafů. Odsouhlasený návrh: nulové minimum explicitního grid sloupce a pružný select omezený šířkou mapy; ovladače barvy vedle názvu, při nedostatku místa zalomení. Replay používá dva řádky s maximální šířkou posuvníku a časem nad ním, původní 3D tlačítko se přesouvá do druhého řádku vedle selectu, callback a dostupnost nezměněny. Drobné písmo 11 px jako u grafu, jedna společná světle oranžová mřížka; černý text pro kontrast i při tmavém tématu. SVG kurzorová bublina má pevnou šířku, dvě předem rezervované pozice a velikost písma stanovenou rozsahem os; resize/export volá společné rozvržení. Pohyb pouze čáry, hodnoty a jejich tolerance beze změny.
+
+
+## 0.2.11 – samostatná metadata a sjednocení UI (1. 1. 2027)
+Základ main 8a926d02cf524fe63044f5afd4cd49ee0928a811 (79 souborů ověřeno).
+- archive_metadata.py: verze 1 obálka `{"version":1,"data":...}` pro vazby a profily. Kontrola struktury nezávislá na SQLite, aby přežily i neaktivní vazby. Původní validační logika editace a pravidla párování zůstávají. Dočasný soubor na stejném NAS, fsync, kontrola obsahu, atomické os.replace a zpětné čtení; jediná zapisující instance HA.
+- Migrace při setup: oba zdroje načíst či ověřit, teprve poté uklidit aktivní Store HA. Existující soubor NAS má přednost, i když je prázdný; konflikt do neaktivní zálohy HA. Po úspěchu odstranění klíče links a starý store profilů označen markerem migrated. Prázdný nový archiv lze otevřít bez zápisu; chybějící kořen nebo porušená metadata způsobí opakování setup.
+- JS používá původní WS protokol, sdílený layout mapových ovladačů, jeden panel vazeb; počet je z linked_sources (skutečně aplikované doplňky). CZ/EN pomocí t(cs,en), HA translations cs.json/en.json; jiné jazyky potřebují další práci.

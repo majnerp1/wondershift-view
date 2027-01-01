@@ -1,11 +1,11 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.10";
-import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.10";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.10";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.10";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.10";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.10";
-import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.10";
-import { rideColor } from "./route-map.js?v=0.2.10";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.11";
+import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.11";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.11";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.11";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.11";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.11";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.11";
+import { rideColor } from "./route-map.js?v=0.2.11";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -27,7 +27,7 @@ class WonderShiftViewCard extends HTMLElement {
         .map-controls label { display: grid; min-width: 0; gap: 4px; flex:1; }
         .map-controls select { max-width: 100%; }
         .map-controls a { flex-shrink: 0; padding-block: 8px; }
-        /* Pouze Analýza: záhlaví s volbou čáry, pod ním podklad bez přetečení. */
+        /* Kniha jízd i Analýza: společná šířka podkladu; barvy jen v Analýze. */
         /* Explicitní nulová minima zabrání, aby dlouhé nativní selecty nebo
            radiogroup určovaly šířku implicitního grid sloupce na mobilu. */
         .analysis-map, .analysis-map-controls { min-width:0; width:100%; max-width:100%; box-sizing:border-box; }
@@ -218,7 +218,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), {
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.10", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.2.11", import.meta.url).href,
             options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -236,13 +236,11 @@ class WonderShiftViewCard extends HTMLElement {
         mapHost.replaceChildren(card);
       };
       const controls = document.createElement("div");
-      controls.className = "map-controls";
-      // Volitelný ovladač jen pro detail; ostatní mapy mají původní UI i barvy.
-      let select, row=controls;
+      // Společná pružná šířka pro Knihu jízd i Analýzu; barvy pouze v detailu.
+      controls.className="analysis-map-controls";
+      const header=this.element(controls,"div");header.className="analysis-map-header";
+      this.element(header,"span",this.t("Mapový podklad","Basemap"));
       if(appearance){
-        controls.className="analysis-map-controls";
-        const header=this.element(controls,"div");header.className="analysis-map-header";
-        this.element(header,"span",this.t("Mapový podklad","Basemap"));
         const colors=this.element(header,"div");colors.className="route-colors";
         colors.setAttribute("role","radiogroup");colors.setAttribute("aria-label",this.t("Barva trasy","Route color"));
         this.element(colors,"span",this.t("Trasa","Route"));
@@ -254,12 +252,9 @@ class WonderShiftViewCard extends HTMLElement {
           // Pouze opětovné vykreslení mapy stávající cestou; replay čas zůstává.
           radio.onchange=()=>{if(radio.checked)appearance.change(color);};
         }
-        row=this.element(controls,"div");row.className="map-controls";
-        select=this.element(row,"select");select.setAttribute("aria-label",this.t("Mapový podklad","Basemap"));
-      }else{
-        const label=this.element(controls,"label","Mapový podklad ");
-        select=this.element(label,"select");
       }
+      const row=this.element(controls,"div");row.className="map-controls";
+      const select=this.element(row,"select");select.setAttribute("aria-label",this.t("Mapový podklad","Basemap"));
       const account = this.element(row, "a", "Info");
       account.target = "_blank";
       account.rel = "noopener noreferrer";
@@ -357,7 +352,7 @@ class WonderShiftViewCard extends HTMLElement {
       this.replay3dSession=null;session.close?.();button.disabled=false;this.flushReplayRefresh();
     };
     try{
-      const mod=await import("./replay3d.js?v=0.2.10");
+      const mod=await import("./replay3d.js?v=0.2.11");
       if(this.replay3dSession!==session||!button.isConnected){close();return;}
       const dispose=await mod.openReplay(this.body,{...options,settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close});
       if(this.replay3dSession!==session||!button.isConnected){dispose?.();close();return;}
@@ -577,7 +572,7 @@ class WonderShiftViewCard extends HTMLElement {
     const sum = key => uniqueRides.some(ride => ride[key] != null)
       ? uniqueRides.reduce((total, ride) => total + (ride[key] ?? 0), 0) : null;
     this.element(this.body, "strong", `${uniqueRides.length} ${this.t("jízd","rides")} · ${this.display(sum("distance_km"), "km")} · ${this.duration(sum("duration_s"))}`);
-    const map = this.element(this.body, "div");
+    const map = this.element(this.body, "div");map.className="analysis-map";
     const printControls = this.element(this.body, "div");
     printControls.className = "filters";
     const printDetail = this.printDetailSelect(printControls);
@@ -1019,8 +1014,8 @@ class WonderShiftViewCard extends HTMLElement {
     this.element(this.body, "div", `GPS ${this.display(summary.distance_gps_km, "km")} · Odometr ${this.display(summary.odo_start_km, "km")} → ${this.display(summary.odo_end_km, "km")}`);
     if(summary.activity_types?.length)this.element(this.body,"div",this.t("Typ aktivity: ","Activity type: ")+summary.activity_types.map(name=>categoryLabel(name,(a,b)=>this.t(a,b))).join(" / "));
     const ride={...summary,id:this.state.state};
-    if(this._hass.user?.is_admin) linksPanel(this.body,this._hass,ride,this._hass.states["sensor.wondershift_view_kniha_jizd"]?.attributes?.rides||[],()=>{},(a,b)=>this.t(a,b));
-    if(this.state.attributes.linked_sources?.length)this.element(this.body,"div",this.t("Doplněno z: ","Linked from: ")+this.state.attributes.linked_sources.join(" · "));
+    // Jeden přehled pro všechny uživatele; editace zůstává pouze administrátorům.
+    linksPanel(this.body,this._hass,ride,this._hass.states["sensor.wondershift_view_kniha_jizd"]?.attributes?.rides||[],()=>{},(a,b)=>this.t(a,b),this.state.attributes.linked_sources||[]);
     const identity = this.rideIdentity(ride);
     const pdata=profileData(this._hass);
     if(this._hass.user?.is_admin && pdata.profiles.length){

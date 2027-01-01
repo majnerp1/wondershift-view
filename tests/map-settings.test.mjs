@@ -49,3 +49,19 @@ console.log("PASS map editor: responsive grid, grouped labels, Google/WMS/XYZ vi
 
 const maps=mapSources({}, {maps:[{name:"Own",type:"xyz",url:"https://api.mapy.com/{z}/{x}/{y}",use_to_export:true,maxNativeZoom:20},{name:"No",type:"xyz",url:"https://tile.example/{z}/{x}/{y}",use_to_export:false},{name:"Google",type:"google",use_to_export:true}]});
 assert.deepEqual(maps.map(x=>x.use_to_export),[true,false,false]);assert.equal(maps[0].maxNativeZoom,20);
+
+// Přehled funguje i bez oprávnění; editor zůstává chráněný, CZ/EN názvy.
+const {linksPanel}=await import("../custom_components/wondershift_view/frontend/view-settings.js");
+const ride={id:"main.gpx",start_at:"2027-01-01T10:00:00Z",duration_s:120};
+const source="very/long/path/supplement.fit";
+const guest=new Element("div");
+linksPanel(guest,{user:{is_admin:false}},ride,[],()=>{},(cs,en)=>en,[source]);
+assert.equal(guest.children[0].children[0].textContent,"Linked records (1)");
+assert.equal(guest.children[0].children[2].textContent,source);
+assert.equal(guest.children[0].ontoggle,undefined);
+const admin=new Element("div");
+linksPanel(admin,{user:{is_admin:true},callWS:async()=>({links:{}})},ride,[],()=>{},(cs,en)=>cs,[]);
+assert.equal(admin.children[0].children[0].textContent,"Propojené záznamy (0)");
+admin.children[0].open=true;await admin.children[0].ontoggle();
+assert(button(admin,"Uložit propojení"));
+console.log("PASS unified linked records panel, zero links and read-only EN.");

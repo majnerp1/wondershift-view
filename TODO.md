@@ -15,3 +15,6 @@
 
 - [x] 0.2.10: po mobilním testu zúžení mapových ovladačů, čas nad posuvníkem, 3D vedle režimu, jedna oranžová bublina s černým textem a pevné X/Y popisky.
 - [ ] Ověřit HA Android: žádné horizontální přetečení na výšku ani při otočení, šířka posuvníku, stabilita bublin ve všech režimech a při mezerách, PDF/JPG, funkčnost 3D.
+
+- [x] 0.2.11: společný layout podkladu a Info v Knize jízd; jeden panel propojených záznamů, počet a přehled; vazby a profily v samostatných NAS JSON včetně migrace, mapy v HA. Nové texty CZ/EN.
+- [ ] Prakticky ověřit 0.2.11 v HA: záloha před aktualizací, migrace skutečných vazeb/profilů a restart, přístupová práva NAS, výpis jízd v obou orientacích, počet a dlouhé cesty, uživatel bez admin oprávnění a případ přenosu archivu. Ověřit FIT testy a skutečný Chromium (zde chyběl dekodér a binární soubor).

@@ -50,6 +50,9 @@ try{
    window.loadCardHelpers=async()=>({createCardElement:()=>document.createElement("map-card")});
    const map=document.createElement("div");map.className="analysis-map";ui.body.append(map);
    await ui.renderMap(map,[{points:[[0,0],[1,1]],color:"#0277bd"}],[],[],[],false,{color:"#0277bd",change(){}});
+   // Stejný test šířky i pro Knihu jízd bez volby barvy.
+   const list=document.createElement("div");list.className="analysis-map";ui.body.append(list);
+   await ui.renderMap(list,[{points:[[0,0],[1,1]],color:"#ff0000"}],[],[]);
    const graph=document.createElement("div");ui.body.append(graph);
    const summary={start_at:"2027-01-01T10:00:00Z",duration_s:100};
    const vals={speed_auto:[[0,1],[20,123.4]],can:[[0,1]]};
