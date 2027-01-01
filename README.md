@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="custom_components/wondershift_view/brand/icon.png" alt="WonderShift WS" width="200">
+  <img src="custom_components/wondershift_view/brand/icon.png" alt="WonderShift" width="200">
 </p>
 
 # WonderShift View
@@ -100,7 +100,9 @@ To permanently delete a ride, manage its source files outside View and refresh t
 
 ## Analysis charts
 
-Select **X axis → Time / Distance** above the charts. The browser remembers the shared choice. The chart follows the existing ride distance source (CAN odometer/ODO, otherwise GPS). GPS uses the existing cumulative Replay distance along segments (small movement filter), so it may differ slightly from archive distance. FIT distance remains a separate parameter and does not change source priority. Without measurable distance, time remains available. Click a chart to seek; the orange cursor follows playback. Several times can share the same distance at a stop (seeking selects its end, except start/finish). Source data and 3D Replay Mini charts remain unchanged. An untimed elevation profile retains its distance axis.
+In Analysis, choose blue, red or green for the route above the map. The browser remembers the choice, also used in graphical map exports. Changing color redraws the map while retaining the replay time. Playback values below the map have stable cells. Open **Export** to access download options.
+
+In **Select chart parameters**, choose **X axis → Time / Distance** below the parameter list. The browser remembers the shared choice. The chart follows the existing ride distance source (CAN odometer/ODO, otherwise GPS). GPS uses the existing cumulative Replay distance along segments (small movement filter), so it may differ slightly from archive distance. FIT distance remains a separate parameter and does not change source priority. Without measurable distance, time remains available. Click a chart to seek; the orange cursor follows playback and shows X and Y above the plot (a dash when no sample is available). Several times can share the same distance at a stop (seeking selects its end, except start/finish). Source data and 3D Replay Mini charts remain unchanged. An untimed elevation profile retains its distance axis.
 
 ## Maps, Replay and export
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="custom_components/wondershift_view/brand/icon.png" alt="WonderShift WS" width="200">
+  <img src="custom_components/wondershift_view/brand/icon.png" alt="WonderShift" width="200">
 </p>
 
 # WonderShift View
@@ -98,7 +98,9 @@ SQLite index `wondershift_rides.sqlite` v HA lze obnovit z archivu. Úpravy a po
 
 ## Grafy analýzy
 
-Nad grafy vyber **Osa X → Čas / Vzdálenost**. Volba je společná a prohlížeč si ji pamatuje. Graf respektuje stávající zdroj délky jízdy: odometr z CAN (ODO), jinak GPS. Pro GPS se používá dosavadní kumulativní délka Replay podle segmentů (filtr drobných posunů), proto se může mírně lišit od délky v archivu. FIT vzdálenost zůstává samostatným parametrem, nemění prioritu zdrojů. Bez měřitelné vzdálenosti zůstane čas. Kliknutí v grafu posune přehrávání, oranžový kurzor odpovídá poloze; při zastávce může více časů ležet na stejné vzdálenosti (kliknutí volí konec zastávky, krajní body začátek/cíl). Pořízená data a Mini grafy 3D Replay se nemění. Statický výškový profil bez času zůstává podle vzdálenosti.
+V Analýze lze nad mapou přepnout barvu trasy (modrá, červená, zelená); prohlížeč volbu pamatuje a stejná barva je v JPG/PDF mapy. Při změně barvy se mapa znovu vykreslí, čas Replay se zachová. Údaje pod mapou mají pevné buňky. Exportní volby rozbalíš v sekci **Export**.
+
+V sekci **Vybrat parametry grafů** pod seznamem parametrů vyber **Osa X → Čas / Vzdálenost**. Volba je společná a prohlížeč si ji pamatuje. Graf respektuje stávající zdroj délky jízdy: odometr z CAN (ODO), jinak GPS. Pro GPS se používá dosavadní kumulativní délka Replay podle segmentů (filtr drobných posunů), proto se může mírně lišit od délky v archivu. FIT vzdálenost zůstává samostatným parametrem, nemění prioritu zdrojů. Bez měřitelné vzdálenosti zůstane čas. Kliknutí v grafu posune přehrávání, oranžový kurzor odpovídá poloze; nad grafem zobrazuje aktuální X a Y (bez vzorku pomlčku); při zastávce může více časů ležet na stejné vzdálenosti (kliknutí volí konec zastávky, krajní body začátek/cíl). Pořízená data a Mini grafy 3D Replay se nemění. Statický výškový profil bez času zůstává podle vzdálenosti.
 
 ## Mapy a export
 

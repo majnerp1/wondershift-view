@@ -34,12 +34,15 @@ globalThis.window={};
 class Node {
  constructor(tag){this.tag=tag;this.namespaceURI="http://www.w3.org/2000/svg";this.children=[];this.attrs={};this.style={};this.dataset={};}
  setAttribute(k,v){this.attrs[k]=String(v);}
- append(n){this.children.push(n);}
+ append(n){n.parentElement=this;this.children.push(n);}
+ after(n){this.next=n;}
+ querySelectorAll(selector){assert.equal(selector,"[data-replay-duration]");const flat=n=>[n,...n.children.flatMap(flat)];return this.children.flatMap(flat).filter(n=>n.dataset.replayDuration!==undefined);}
  addEventListener(name,fn){this[name]=fn;}
  getBoundingClientRect(){return {left:20,width:200};}
  replaceChildren(){this.children=[];}
 }
-globalThis.document={createElementNS:(_ns,t)=>new Node(t)};
+globalThis.document={createElementNS:(_ns,t)=>new Node(t),createElement:t=>new Node(t)};
+globalThis.localStorage={getItem:()=>null,setItem(){}};
 await import("../custom_components/wondershift_view/frontend/wondershift-view-card.js");
 const card=new (registry.get("wondershift-view-card"))();
 const panel=new Node("div");
@@ -70,7 +73,7 @@ assert.equal(chartDistance({...summary,distance_source:"GPS"},null,{total:0}),nu
 assert.equal(chartDistance({...summary,distance_source:null},odo,gps),null);
 for(const width of [280,360,600,1000]){
  layoutChart(svg,width);
- assert.equal(svg.attrs.viewBox,`0 0 ${width} 190`);
+ assert.equal(svg.attrs.viewBox,`0 0 ${width} 214`);
  assert.equal(Number(plot.attrs.x)+Number(plot.attrs.width),width-18);
  assert.ok(svg.children.filter(n=>n.dataset.axisX!==undefined).every(n=>Number(n.attrs.x)<=width-18));
 }
@@ -89,3 +92,38 @@ distancePlot.click({clientX:220});assert.equal(sought,100);
 card.drawGraphs(chartPanel,{d:[[0,0],[20,12],[40,14],[100,20]]},{duration_s:100},[["d","Distance","m"]],v=>sought=v);
 chartPanel.children[1].children[0].click({clientX:120});assert.equal(sought,50);
 console.log("PASS distance/time graph seek and axis-aware cursor metadata.");
+
+// 0.2.9: skutečný 2D replay nad syntetickými vzorky, bez HA.
+// Buňky zůstanou identické při seek, změně číslic i chybějících datech.
+const ride={start_at:"2027-01-01T10:00:00Z",duration_s:100};
+const valuesSeries={d:[[0,0],[20,12],[40,14],[100,20]],speed_auto:[[0,1],[20,123.4]],can:[[0,1]]};
+let selection=[["d","Distance","m"],["speed_auto","Speed","km/h"]];
+const rp=new Node("div"),map=new Node("div");rp.clientWidth=280;
+card.drawGraphs(rp,valuesSeries,ride,selection,()=>{},distance);
+const seek=card.replay(map,rp,ride,[],valuesSeries,()=>selection,distance);
+const values=map.next.children.at(-1),cells=values.children.slice();
+const cursorGroup=rp.children[1].children.find(n=>n.dataset.cursorLabel!==undefined);
+const text=()=>cursorGroup.children[1].textContent;
+assert.equal(text(),"X: 0 km · Y: 0 m");
+assert.equal(cells[1].children[1].textContent,"1 km/h (CAN)");
+seek(20);
+assert.equal(text(),"X: 0,125 km · Y: 12 m");
+assert.equal(cells[1].children[1].textContent,"123,4 km/h (GPS)");
+seek(70);
+assert.equal(cells[1].children[1].textContent,"—");
+assert.equal(text(),"X: 0,594 km · Y: 14 m");
+assert.deepEqual(values.children,cells);
+seek(100);
+assert.equal(text(),"X: 1 km · Y: 20 m");
+for(const w of [120,280,640]){
+ layoutChart(rp.children[1],w);
+ const rect=cursorGroup.children[0];
+ assert.ok(Number(rect.attrs.x)>=0&&Number(rect.attrs.x)+Number(rect.attrs.width)<=w);
+}
+card.drawGraphs(rp,valuesSeries,ride,selection,()=>{});
+seek(75);
+const timePill=rp.children[1].children.find(n=>n.dataset.cursorLabel!==undefined);
+assert.equal(timePill.children[1].textContent,"X: 1,25 min · Y: 20 m");
+selection=[selection[0]];card.replayRefresh();assert.equal(values.children.length,1);
+card.replayStop();
+console.log("PASS stable replay cells, CAN/GPS/dash, time/distance cursor labels and clipping on resize.");

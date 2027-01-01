@@ -83,7 +83,8 @@ export function layoutChart(svg,width){
   const plot=svg.children[0],left=Number(plot.dataset.left),right=18;
   // V extrémně úzkém panelu zachovat nenulový plot a čitelné levé měřítko.
   const margin=Math.min(left,Math.max(0,width-right-1)),span=Math.max(1,width-margin-right);
-  svg.setAttribute("viewBox",`0 0 ${width} 190`);
+  svg.dataset.chartWidth=String(width);
+  svg.setAttribute("viewBox",`0 0 ${width} ${Number(svg.dataset.chartHeight)||190}`);
   plot.setAttribute("x",margin);plot.setAttribute("width",span);
   const xLabels=[];
   for(const node of Array.from(svg.children).slice(1)){
@@ -104,4 +105,37 @@ export function layoutChart(svg,width){
     if(show&&frac>0&&frac<1)edge=x+half;
   }
 
+  // Rozvržení kurzoru se obnoví při změně šířky i v exportním klonu.
+  positionChartCursor(svg);
+}
+
+/** Povolené barvy (modrá = původní #0277bd). Neznámá preference bezpečně
+ * vrátí původní barvu; žádná změna archivních dat ani při obnově z úložiště. */
+export const routeColors=[["#0277bd","Modrá","Blue"],["#c62828","Červená","Red"],["#15803d","Zelená","Green"]];
+export function routeColor(value){
+  return routeColors.some(([color])=>color===value)?value:routeColors[0][0];
+}
+
+/** Poloha popisku v číselných SVG jednotkách nad plotem. Odhad šířky
+ * 11px písma bez měření DOM v každém kroku; okraje omezují i krajní body.
+ * Volání bez nového vzorku pouze přepočte geometrii (resize/export). */
+export function positionChartCursor(svg,fraction,content){
+  const pill=Array.from(svg.children).find(node=>node.dataset.cursorLabel!==undefined);
+  if(!pill)return;
+  const [rect,label]=pill.children;
+  if(content!==undefined){
+    pill.dataset.fraction=String(fraction);label.textContent=content;
+    pill.setAttribute("visibility","visible");
+  }
+  if(!label.textContent)return;
+  const width=Number(svg.dataset.chartWidth)||320,plot=svg.children[0];
+  const margin=Math.min(Number(plot.dataset.left),Math.max(0,width-19));
+  const span=Math.max(1,width-margin-18);
+  const desired=label.textContent.length*6.8+12;
+  const box=Math.min(desired,Math.max(1,width-4));
+  const center=Math.min(width-2-box/2,Math.max(2+box/2,margin+span*Number(pill.dataset.fraction)));
+  rect.setAttribute("x",center-box/2);rect.setAttribute("width",box);
+  label.setAttribute("x",center);
+  // Jen výjimečně (velmi malý panel) zmenšit písmo, aby text nevytekl.
+  label.setAttribute("font-size",Math.min(11,11*Math.max(1,box-12)/Math.max(1,desired-12)));
 }

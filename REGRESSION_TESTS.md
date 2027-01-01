@@ -14,3 +14,7 @@ Výsledek zaznamenej s verzí HA, View, prohlížečem a skutečnými daty; test
 
 ## 0.2.8
 12/12 JS sad prošlo (nově číselná geometrie SVG při 280–1000 px; vratná ODO/GPS osa podle summary.distance_source, zastávka, chybějící/vadná osa ODO, bez přepnutí zdroje; původní 3D sady beze změny). Python 27/29 prošlo, 2 stávající FIT testy blokuje chybějící fitdecode. Připraven test skutečného Chromium: node tests/browser-chart-geometry.mjs (playwright + CHROMIUM nebo /usr/bin/chromium); v tomto prostředí chybí binární Chromium, test se nepodařilo spustit. Reálné HA Android, otočení, kurzor, výběr a PDF/JPG čekají na akceptaci.
+
+
+## 0.2.9
+12/12 JS sad prošlo. Doplněna syntetická regrese 2D replay: stejný DOM hodnot při změně hodnoty, zdroje CAN/GPS a chybějícím vzorku, X/Y na časové i vzdálenostní ose, bez oříznutí popisku po resize, barvy a přístupné ovladače mapy. 27/29 Python prošlo, 2 FIT testy blokuje chybějící fitdecode; Chromium znovu nelze spustit (chybí binární prohlížeč). Skutečná mobilní geometrie, Leaflet a obrazový export nebyly prověřeny v HA. Backend a 3D logika beze změny.

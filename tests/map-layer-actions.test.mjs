@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 class Element {
-  constructor(tag){this.tag=tag;this.children=[];this.isConnected=true;this.clientWidth=500;this.attrs=new Map();}
+  constructor(tag){this.tag=tag;this.children=[];this.isConnected=true;this.clientWidth=500;this.attrs=new Map();this.style={};}
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
   add(option){this.append(option);}
   removeAttribute(key){this.attrs.delete(key);}
   hasAttribute(key){return this.attrs.has(key);}
+  setAttribute(k,v){this.attrs.set(k,v);}
   addEventListener(){}
 }
 const registry=new Map([["map-card", class {}]]);
@@ -38,3 +39,17 @@ for(const layer of config.entities.filter(x=>x.geojson)){
 assert.equal(config.entities[2].tap_action.action,"none");
 assert(config.plugins.some(x=>x.name==="WonderShift body trasy"));
 console.log("PASS: internal GeoJSON layers have no HA more-info action, geometry and tooltip plugin retained.");
+
+// Samostatný ovladač Analýzy: tři radio volby s barevnou kostkou,
+// původní renderMap bez volby si ponechává mapu více různých barev.
+const {routeColor,routeColors}=await import("../custom_components/wondershift_view/frontend/analysis-layout.js");
+assert.equal(routeColor("invalid"),"#0277bd");
+let chosen;
+await card.renderMap(host,[{points:[[14,50],[14.1,50.1]],color:routeColor("#c62828")}],[],[],[],false,{color:"#c62828",change:c=>chosen=c});
+const controls=host.children[0],header=controls.children[0],radios=header.children[1].children.slice(1).map(l=>l.children[0]);
+assert.equal(controls.className,"analysis-map-controls");
+assert.equal(radios.length,3);assert.equal(radios.filter(r=>r.checked).length,1);
+assert.deepEqual(radios.map(r=>r.value),routeColors.map(c=>c[0]));
+assert.equal(config.entities[0].geojson.color,"#c62828");
+radios[2].checked=true;radios[2].onchange();assert.equal(chosen,"#15803d");
+console.log("PASS analysis route colors, default fallback and accessible radio controls.");

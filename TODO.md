@@ -9,3 +9,6 @@
 
 - [x] 0.2.8: číselná geometrie grafu, společná zapamatovaná osa čas/vzdálenost, cursor/seek, export.
 - [ ] Prakticky ověřit v HA Android (portrait/landscape): celý FIT (svislý parametr 8,87 km) / 286 min a motocykl ODO/GPS, otočení a výběr grafů, přepnutí osy, kurzor a kliknutí na cíl, PDF/JPG. 3D Replay beze změny.
+
+- [x] 0.2.9: barevná trasa, sbalený export, osa X uvnitř parametrů, stabilní hodnoty Replay, oranžové X/Y u kurzoru.
+- [ ] Prakticky ověřit 0.2.9 na HA Android v obou orientacích: mapová volba včetně zimní mapy, bez horizontálního přetečení; návrat k uložené barvě, PDF/JPG; sbalený export a výběr osy, chování pomlčky/CAN/GPS a čitelnost X/Y na krajích grafu, 3D beze změny.

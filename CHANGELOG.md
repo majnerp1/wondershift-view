@@ -2,6 +2,14 @@
 
 Release history / Historie verzí. Source diffs remain in Git. Historical test results describe their original environments, not current validation.
 
+## 0.2.9 — vzhled Analýzy / Analysis UI
+- Nad mapou volba Trasa: původní modrá, červená, zelená; lokální preference, podklad se vejde do mobilní šířky. Barva platí i v obrazových exportech, nikoli v 3D, značkách, knize jízd či datových exportech. Při přepnutí se mapa obnoví, čas Replay zůstane.
+- Sbalená sekce Export; Osa X pod výběrem parametrů uvnitř rozbalovací sekce. 3D Replay samostatně.
+- Stabilní buňky hodnot pod mapou, tabulární číslice, žádné přeskakování textu při pomlčce, CAN/GPS nebo změně hodnot. Oranžový kurzor zobrazuje X (min/km) a Y (vzorek podle dosavadní tolerance, bez vzorku pomlčka) v pásu nad grafem; export a resize stejná geometrie.
+- Pouze prezentace, žádný nový výběr zdroje, změna dat, časování, archivace ani 3D logiky. README zachovává modrou ikonu z aktuálního main.
+- Testy: 12/12 JS sad (nově barvy, stabilní buňky, kurzor, okraje); 27/29 Python (2 FIT blokuje chybějící fitdecode). Chromium nelze spustit (chybí binární soubor), HA Android a obrazové exporty prakticky ověřit.
+- EN: route color preference, collapsed export and nested axis settings, stable replay values, orange X/Y cursor badges; data and 3D logic unchanged.
+
 ## 0.2.8 — grafy / charts
 - Oprava potenciálního oříznutí grafů na mobilu: číselná geometrie SVG, přizpůsobení šířce, krajní hodnoty osy, shodná geometrie pro export PDF/JPG.
 - Společná volba osy X Čas / Vzdálenost, lokální preference; zdroj vzdálenosti je stávající distance_source (ODO z CAN, jinak GPS); GPS osa používá původní kumulativní GPS z Replay. Bez vzdálenosti čas. Kliknutí a kurzor stále používají původní čas; zastávka má stejnou souřadnici X, kliknutí volí její konec.

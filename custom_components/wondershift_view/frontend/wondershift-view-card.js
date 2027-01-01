@@ -1,11 +1,11 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.8";
-import {groupedParameters,niceAxis,chartDistance,layoutChart} from "./analysis-layout.js?v=0.2.8";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.8";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.8";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.8";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.8";
-import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.8";
-import { rideColor } from "./route-map.js?v=0.2.8";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.9";
+import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.9";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.9";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.9";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.9";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.9";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.9";
+import { rideColor } from "./route-map.js?v=0.2.9";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -27,6 +27,23 @@ class WonderShiftViewCard extends HTMLElement {
         .map-controls label { display: grid; min-width: 0; gap: 4px; flex:1; }
         .map-controls select { max-width: 100%; }
         .map-controls a { flex-shrink: 0; padding-block: 8px; }
+        /* Pouze Analýza: záhlaví s volbou čáry, pod ním podklad bez přetečení. */
+        .analysis-map-controls { display:grid; min-width:0; gap:4px; }
+        .analysis-map-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 10px; }
+        .route-colors { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
+        .route-colors label { display:inline-flex; flex-direction:row; align-items:center; gap:3px; flex:none; }
+        .route-colors input { margin:0; padding:0; }
+        .route-swatch { display:inline-block; width:13px; height:13px; border-radius:2px; border:1px solid var(--divider-color,#aaa); }
+        .analysis-map-controls .map-controls select { flex:1; min-width:0; box-sizing:border-box; }
+        .analysis-export summary { cursor:pointer; }
+        .analysis-export .filters { padding-top:8px; }
+        .analysis-axis { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding-top:8px; }
+        .analysis-axis select { max-width:100%; min-width:0; }
+        /* Šířka i výška buňky jsou nezávislé na právě přehrávané hodnotě. */
+        .replay-values { flex-basis:100%; min-width:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:8px 12px; }
+        .replay-value { min-width:0; }
+        .replay-value-label { font-size:.85em; overflow-wrap:anywhere; color:var(--secondary-text-color); }
+        .replay-value-number { display:block; min-height:1.5em; line-height:1.5; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         button, select, input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
           border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; }
         button { cursor: pointer; }
@@ -51,7 +68,7 @@ class WonderShiftViewCard extends HTMLElement {
       date: this.dateKey(new Date())};
   }
 
-  async renderMap(host, tracks, markers = [], routePoints = [], overview = [], showValues = false) {
+  async renderMap(host, tracks, markers = [], routePoints = [], overview = [], showValues = false, appearance = null) {
     const points = tracks.flatMap(track => track.points).concat(markers.map(marker => marker.geometry.coordinates));
     if (!points.length) {
       host.textContent = this.t("Žádná trasa k zobrazení.","No route to display.");
@@ -184,7 +201,7 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), {
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.8", import.meta.url).href,
+            url: new URL("./route-point-tooltip.js?v=0.2.9", import.meta.url).href,
             options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }],
           ...(base?.type === "wms" ? {vector_style: false} : {}),
@@ -203,9 +220,30 @@ class WonderShiftViewCard extends HTMLElement {
       };
       const controls = document.createElement("div");
       controls.className = "map-controls";
-      const label = this.element(controls, "label", "Mapový podklad ");
-      const select = this.element(label, "select");
-      const account = this.element(controls, "a", "Info");
+      // Volitelný ovladač jen pro detail; ostatní mapy mají původní UI i barvy.
+      let select, row=controls;
+      if(appearance){
+        controls.className="analysis-map-controls";
+        const header=this.element(controls,"div");header.className="analysis-map-header";
+        this.element(header,"span",this.t("Mapový podklad","Basemap"));
+        const colors=this.element(header,"div");colors.className="route-colors";
+        colors.setAttribute("role","radiogroup");colors.setAttribute("aria-label",this.t("Barva trasy","Route color"));
+        this.element(colors,"span",this.t("Trasa","Route"));
+        for(const [color,cs,en] of routeColors){
+          const label=this.element(colors,"label");label.title=this.t(cs,en);
+          const radio=this.element(label,"input");radio.type="radio";radio.name="analysis-route-color";
+          radio.value=color;radio.checked=appearance.color===color;radio.setAttribute("aria-label",label.title);
+          const swatch=this.element(label,"span");swatch.className="route-swatch";swatch.style.backgroundColor=color;
+          // Pouze opětovné vykreslení mapy stávající cestou; replay čas zůstává.
+          radio.onchange=()=>{if(radio.checked)appearance.change(color);};
+        }
+        row=this.element(controls,"div");row.className="map-controls";
+        select=this.element(row,"select");select.setAttribute("aria-label",this.t("Mapový podklad","Basemap"));
+      }else{
+        const label=this.element(controls,"label","Mapový podklad ");
+        select=this.element(label,"select");
+      }
+      const account = this.element(row, "a", "Info");
       account.target = "_blank";
       account.rel = "noopener noreferrer";
       const storageKey = "wondershift-view-basemap";
@@ -302,7 +340,7 @@ class WonderShiftViewCard extends HTMLElement {
       this.replay3dSession=null;session.close?.();button.disabled=false;this.flushReplayRefresh();
     };
     try{
-      const mod=await import("./replay3d.js?v=0.2.8");
+      const mod=await import("./replay3d.js?v=0.2.9");
       if(this.replay3dSession!==session||!button.isConnected){close();return;}
       const dispose=await mod.openReplay(this.body,{...options,settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close});
       if(this.replay3dSession!==session||!button.isConnected){dispose?.();close();return;}
@@ -1136,7 +1174,14 @@ class WonderShiftViewCard extends HTMLElement {
       open.onclick=()=>this.openRideReplay(open,{summary,samples,tracks,series:speedSeries,meta,events:markers.filter(m=>eventKinds.includes(m.properties.kind))});
     }
     const valueSwitch=choice(mapDetails,"map-marker-values",this.t("Zobrazovat hodnoty u značek","Show marker values"),true,()=>drawMap());
-    const drawMap = () => this.renderMap(map, tracks, visibleMarkers(), samples, [], valueSwitch.checked);
+    // Barva je pouze lokální prezentační preference; původní tracks pro 3D
+    // a datové exporty zůstávají nedotčené, grafické exporty mají stejnou barvu jako mapa.
+    const colorKey="wondershift-analysis-route-color";
+    const appearance={color:routeColor(localStorage.getItem(colorKey)),change:color=>{
+      appearance.color=routeColor(color);localStorage.setItem(colorKey,appearance.color);drawMap();
+    }};
+    const mapTracks=()=>tracks.map(track=>({...track,color:appearance.color}));
+    const drawMap = () => this.renderMap(map, mapTracks(), visibleMarkers(), samples, [], valueSwitch.checked,tracks.length?appearance:null);
     for(const key of ["min_speed_can","max_speed_can","min_speed_gps","max_speed_gps","min_param:speed_auto","max_param:speed_auto"]){
       const auto=key.endsWith("speed_auto");
       if((speedMode.value==="both"&&!auto)||(speedMode.value==="auto"&&auto)||(["can","gps"].includes(speedMode.value)&&key.endsWith("_"+speedMode.value))) continue;
@@ -1155,14 +1200,17 @@ class WonderShiftViewCard extends HTMLElement {
     mapControls.hidden = selectedMarkers.size === 0;
     drawMap();
     if (tracks.length) {
-      const exports = this.element(this.body, "div");
+      // Exportní sekce je výchozí sbalená; 3D Replay zůstává samostatně.
+      const exportDetails=this.element(this.body,"details");exportDetails.className="analysis-export";
+      this.element(exportDetails,"summary",this.t("Export","Export"));
+      const exports = this.element(exportDetails, "div");
       exports.className = "filters";
       const title = String(this.state.state).split("/").at(-1);
-      const status = this.element(this.body, "div");
+      const status = this.element(exportDetails, "div");
       status.setAttribute("role", "status");
       const includeCharts = this.element(this.element(exports, "label"), "input");
       includeCharts.type = "checkbox";
-      includeCharts.parentElement.append(" Přidat zobrazené grafy");
+      includeCharts.parentElement.append(" "+this.t("Přidat zobrazené grafy","Include displayed charts"));
       const detailLevel = this.printDetailSelect(exports);
       for (const format of ["gpx", "geojson", "jpg", "pdf", "map-pdf"]) {
         const button = this.element(exports, "button", format === "map-pdf" ? this.t("Mapa A4 · PDF","A4 map · PDF") : this.t("Stáhnout","Download")+" "+format.toUpperCase());
@@ -1178,8 +1226,8 @@ class WonderShiftViewCard extends HTMLElement {
               `${this.t("Délka","Distance")}: ${this.display(summary.distance_km, "km")}`,
             ];
             const blob = mapOnly
-              ? await exportRoutePdf(map.exportBase, tracks, visibleMarkers(), lines, Number(detailLevel.value), false, this.t("cs-CZ","en-US"))
-              : report ? await exportRideReport(format, map.exportMap, tracks, visibleMarkers(), lines,
+              ? await exportRoutePdf(map.exportBase, mapTracks(), visibleMarkers(), lines, Number(detailLevel.value), false, this.t("cs-CZ","en-US"))
+              : report ? await exportRideReport(format, map.exportMap, mapTracks(), visibleMarkers(), lines,
                 includeCharts.checked ? graphPanel.querySelectorAll(":scope > svg") : [], Boolean(map.exportLiveTiles), this.t("cs-CZ","en-US"))
                 : exportTrack(format, tracks, samples, title,mergeLapMarkers(markers.filter(m=>eventKinds.includes(m.properties.kind)),pairs));
             const filename=nextExportName(Date.parse(summary.start_at),mapOnly?"MAP_A4":report?"REPORT":"RIDE",mapOnly?"pdf":format);
@@ -1200,7 +1248,7 @@ class WonderShiftViewCard extends HTMLElement {
     // nemá měřitelnou vzdálenost, čas zůstává dostupný a preference se nepřepisuje.
     const gpsTimeline=distanceTimeline(timedRoute(samples,Date.parse(summary.start_at)));
     const graphDistance=chartDistance(summary,speedSeries["moto:ODO_KM"],gpsTimeline);
-    const axisLabel=this.element(this.body,"label",this.t("Osa X ","X axis "));
+    const axisLabel=this.element(graphDetails,"label",this.t("Osa X ","X axis "));axisLabel.className="analysis-axis";
     const axisSelect=this.element(axisLabel,"select");
     this.element(axisSelect,"option",this.t("Čas","Time")).value="time";
     const distanceOption=this.element(axisSelect,"option",this.t("Vzdálenost","Distance")+(graphDistance?" ("+graphDistance.source+")":""));
@@ -1263,8 +1311,8 @@ class WonderShiftViewCard extends HTMLElement {
       // ale původní hodnoty i čas zůstávají a při kliknutí se opět vrací čas.
       if(distance)this.lineChart(panel,segments.map(line=>line.map(([t,v])=>[distance.atDistance(t),v])),
         label,"km",unit,distance.total,Math.min(0,min),Math.max(1,max),1000,
-        d=>seek(d<=0?0:d>=distance.total?duration:distance.atTime(d)),"distance");
-      else this.lineChart(panel, segments, label, "min", unit, duration, Math.min(0,min), Math.max(1, max), 60, seek);
+        d=>seek(d<=0?0:d>=distance.total?duration:distance.atTime(d)),"distance",key);
+      else this.lineChart(panel, segments, label, "min", unit, duration, Math.min(0,min), Math.max(1, max), 60, seek,"time",key);
     }
   }
 
@@ -1287,11 +1335,15 @@ class WonderShiftViewCard extends HTMLElement {
       low - padding, high + padding);
   }
 
-  lineChart(panel, segments, label, xUnit, yUnit, end, low, high, xDivisor = 1, seek = null, replayAxis="time") {
+  lineChart(panel, segments, label, xUnit, yUnit, end, low, high, xDivisor = 1, seek = null, replayAxis="time", replayKey=null) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", `${label} (${yUnit}), vodorovná osa ${xUnit}`);
-    svg.style.cssText = "display:block;width:100%;height:190px;margin-bottom:12px";
+    // Pro časovaný graf vyhradíme 24 px nad plotem: kurzor nekrývá data
+    // ani popisky os. Výška putuje i do exportního klonu.
+    const top=seek?24:0;
+    svg.dataset.chartHeight=String(190+top);
+    svg.style.cssText = `display:block;width:100%;height:${190+top}px;margin-bottom:12px`;
     panel.append(svg);
     const axis=niceAxis(low,high,{integer:["rpm","m","bpm","km/h","W","%"].includes(yUnit)&&high-low>=4});
     low=axis.low;high=axis.high;
@@ -1304,7 +1356,7 @@ class WonderShiftViewCard extends HTMLElement {
     const plot = document.createElementNS(svg.namespaceURI, "svg");
     plot.dataset.left=String(left);
     plot.setAttribute("x", String(left));
-    plot.setAttribute("y", "12");
+    plot.setAttribute("y", String(12+top));
     // Šířka vnořeného plotu je nastavena číslem funkcí layoutChart, nikdy CSS calc().
     plot.setAttribute("height", "140");
     plot.setAttribute("viewBox", "0 0 1000 140");
@@ -1320,7 +1372,7 @@ class WonderShiftViewCard extends HTMLElement {
     for (const value of axis.ticks) {
       const y=140*(high-value)/(high-low);
       node(plot,"line",{x1:0,x2:1000,y1:y,y2:y,stroke:"var(--divider-color, #c4c9cc)","vector-effect":"non-scaling-stroke"});
-      node(svg,"text",{x:left-5,y:y+16,"text-anchor":"end",fill:"currentColor","font-size":11},`${formatY.format(value)} ${yUnit}`).dataset.axisY="1";
+      node(svg,"text",{x:left-5,y:y+16+top,"text-anchor":"end",fill:"currentColor","font-size":11},`${formatY.format(value)} ${yUnit}`).dataset.axisY="1";
     }
     node(plot,"path",{d:"M0 0V140H1000",fill:"none",stroke:"currentColor","vector-effect":"non-scaling-stroke"});
     // Kraj osy vždy uvést i když neleží na kulatém dílku (např. 8,87 km).
@@ -1331,7 +1383,7 @@ class WonderShiftViewCard extends HTMLElement {
     ticks.push(exact);
     for(const value of ticks){
       const fraction=value*xDivisor/end,last=value===exact;
-      node(svg,"text",{y:173,"text-anchor":fraction===0?"start":last?"end":"middle",fill:"currentColor","font-size":11},
+      node(svg,"text",{y:173+top,"text-anchor":fraction===0?"start":last?"end":"middle",fill:"currentColor","font-size":11},
         `${(last?finalFormat:formatX).format(value)} ${xUnit}`).dataset.axisX=String(fraction);
     }
     for (const segment of segments) {
@@ -1352,6 +1404,13 @@ class WonderShiftViewCard extends HTMLElement {
       const cursor=node(plot,"line",{x1:0,x2:0,y1:0,y2:140,stroke:"#e09b32","stroke-width":2,"vector-effect":"non-scaling-stroke"});
       cursor.dataset.replayDuration=String(end);
       cursor.dataset.replayAxis=replayAxis;
+      cursor.dataset.replayKey=replayKey||"";
+      cursor.dataset.xDivisor=String(xDivisor);cursor.dataset.xUnit=xUnit;
+      // Jeden popisek X/Y na graf, aktualizuje jej stejný vzorek jako Replay.
+      const pill=node(svg,"g",{"pointer-events":"none",visibility:"hidden"});
+      pill.dataset.cursorLabel="1";pill.dataset.fraction="0";
+      node(pill,"rect",{x:0,y:2,width:1,height:23,rx:4,fill:"#fff0d6",stroke:"#e09b32","stroke-width":.6});
+      node(pill,"text",{x:0,y:17,"text-anchor":"middle",fill:"#8a4800","font-size":11});
       plot.addEventListener("click",event=>{const rect=plot.getBoundingClientRect();if(rect.width)seek(Math.max(0,Math.min(end,(event.clientX-rect.left)/rect.width*end)));});
       plot.style.cursor="crosshair";
     }
@@ -1371,7 +1430,9 @@ class WonderShiftViewCard extends HTMLElement {
     for(const n of [60,120,300])this.element(speed,"option",this.t("Podle vzdálenosti","By distance")+" "+n/60+" min").value="linear:"+n;
     speed.value=localStorage.getItem("wondershift-replay2d-rate")||"1";if(!speed.value)speed.value="1";
     speed.onchange=()=>localStorage.setItem("wondershift-replay2d-rate",speed.value);
-    const clock=this.element(box,"span"), values=this.element(box,"div");values.style.flexBasis="100%";
+    const clock=this.element(box,"span"), values=this.element(box,"div");values.className="replay-values";
+    // Buňky vytváříme jen při změně výběru, nikoli při každém 100ms kroku.
+    let fields=[];
     let timer=null,at=0,last=0;
     const tolerances=new Map([points,...Object.values(series).filter(Array.isArray)].map(list=>[list,this.sampleGap(list)/2]));
     const nearest=(list,t)=>{
@@ -1385,15 +1446,33 @@ class WonderShiftViewCard extends HTMLElement {
     const stop=(flush=true)=>{const was=timer!==null;if(was)clearInterval(timer);timer=null;this.replay2dPlaying=false;play.textContent=this.t("Přehrát","Play");if(was&&flush)this.flushReplayRefresh();};
     const update=(t)=>{
       at=Math.max(0,Math.min(duration,t));slider.value=String(at);clock.textContent=new Date(start+at*1000).toLocaleTimeString();
-      values.textContent=chosen().filter(([key])=>key!=="elevation").map(([key,label,unit])=>{
+      const selected=chosen().filter(([key])=>key!=="elevation");
+      if(fields.length!==selected.length||selected.some(([key],i)=>fields[i]?.key!==key)){
+        values.replaceChildren();
+        fields=selected.map(([key,label,unit])=>{
+          const cell=this.element(values,"div");cell.className="replay-value";
+          this.element(cell,"div",label).className="replay-value-label";
+          const number=this.element(cell,"span");number.className="replay-value-number";
+          return {key,unit,number};
+        });
+      }
+      const current=new Map();
+      for(const {key,unit,number} of fields){
         const sample=nearest(series[key],at);const source=key==="speed_auto"&&sample?(nearest(series.can,sample[0])?.[0]===sample[0]?" (CAN)":" (GPS)"):"";
-        return label+": "+this.display(sample?.[1],unit)+source;
-      }).join(" · ");
+        const value=this.display(sample?.[1],unit);current.set(key,value);
+        const display=value+source;
+        if(number.textContent!==display){number.textContent=display;number.title=display;}
+      }
       for(const cursor of panel.querySelectorAll("[data-replay-duration]")){
         // Oranžový kurzor používá přímo tutéž projekci jako vykreslené hodnoty.
         const position=cursor.dataset.replayAxis==="distance"&&graphDistance?graphDistance.atDistance(at):at;
         const x=1000*Math.max(0,Math.min(1,position/Number(cursor.dataset.replayDuration)));
         cursor.setAttribute("x1",x);cursor.setAttribute("x2",x);
+        // X je shodný s polohou kurzoru, Y je původní vzorek vybraný stejnou
+        // tolerancí jako pod mapou; při mezeře zobrazit pomlčku, ne interpolaci.
+        const unit=cursor.dataset.xUnit, actual=x/1000*Number(cursor.dataset.replayDuration)/Number(cursor.dataset.xDivisor);
+        const formatted=new Intl.NumberFormat(this.t("cs-CZ","en-US"),{maximumFractionDigits:unit==="km"?3:2}).format(actual);
+        positionChartCursor(cursor.parentElement.parentElement,x/1000,`X: ${formatted} ${unit} · Y: ${current.get(cursor.dataset.replayKey)||"—"}`);
       }
       const row=nearest(points,at)?.[1];
       map.exportMap?.getContainer().dispatchEvent(new CustomEvent("wondershift-replay-position",{detail:row?[row[1],row[0]]:null}));

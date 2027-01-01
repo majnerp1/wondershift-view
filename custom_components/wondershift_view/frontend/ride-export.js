@@ -1,6 +1,6 @@
-import {layoutChart} from "./analysis-layout.js?v=0.2.8";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.8";
-import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.8";
+import {layoutChart} from "./analysis-layout.js?v=0.2.9";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.9";
+import {extremeStyle,paintExtreme,markerValue,badgeHeight,markerSize} from "./extreme-markers.js?v=0.2.9";
 const exportCounts=new Map(),filenamePreference="wondershift-export-names-v1";
 export function rideExportStem(start){
   const d=new Date(start);if(!Number.isFinite(d.getTime()))return "WonderShift";
@@ -319,7 +319,8 @@ function jpeg(canvas) {
 }
 
 async function chartPage(svg, width) {
-  const size = {width: 640, height: 190};
+  // Časovaný graf má vyhrazený pás s hodnotami kurzoru; zachovat jej i v PDF/JPG.
+  const size = {width: 640, height: Number(svg.dataset.chartHeight)||190};
   const clone = svg.cloneNode(true);
   clone.setAttribute("width", size.width);
   clone.setAttribute("height", size.height);
