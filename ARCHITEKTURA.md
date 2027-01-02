@@ -64,3 +64,10 @@ Základ main 8a926d02cf524fe63044f5afd4cd49ee0928a811 (79 souborů ověřeno).
 - archive_metadata.py: verze 1 obálka `{"version":1,"data":...}` pro vazby a profily. Kontrola struktury nezávislá na SQLite, aby přežily i neaktivní vazby. Původní validační logika editace a pravidla párování zůstávají. Dočasný soubor na stejném NAS, fsync, kontrola obsahu, atomické os.replace a zpětné čtení; jediná zapisující instance HA.
 - Migrace při setup: oba zdroje načíst či ověřit, teprve poté uklidit aktivní Store HA. Existující soubor NAS má přednost, i když je prázdný; konflikt do neaktivní zálohy HA. Po úspěchu odstranění klíče links a starý store profilů označen markerem migrated. Prázdný nový archiv lze otevřít bez zápisu; chybějící kořen nebo porušená metadata způsobí opakování setup.
 - JS používá původní WS protokol, sdílený layout mapových ovladačů, jeden panel vazeb; počet je z linked_sources (skutečně aplikované doplňky). CZ/EN pomocí t(cs,en), HA translations cs.json/en.json; jiné jazyky potřebují další práci.
+
+
+## 0.2.12 — Google 2D (2. 1. 2027)
+Základ main cb22f6788dc12b993f2aec3d5efe1e6c5cc29616.
+- Google 3D používá Maps JavaScript API Map3DElement, nikoli samostatný 3D Tiles renderer. Google 2D je nový typ s pevnou službou Map Tiles API; existující Google 3D klíč lze použít po povolení dalšího API, bez změny úložiště.
+- google-tiles.js: session podle klíče, typu, jazyka, regionu CZ; RAM cache pouze tokenu, nikoli obrazu. Sekundové expiry s minutovou rezervou; po posunu/zoomu/resize vznikne nová atribuce a až poté viditelná Leaflet vrstva. Při chybě není náhradní Google vrstva; neexportuje se žádný Google obraz. Krátká 80ms prodleva spojuje události UI, není to měřená optimální hodnota. Cleanup zruší časovače a odstraní vrstvu i atribuci. Žádné přednačítání nebo vlastní offline cache; prohlížeč respektuje HTTP cache hlavičky.
+- 3D Replay filtruje typ google2d, Google Map3DElement i MapLibre jinak beze změny. View nadále používá existující route/marker plugin pro obě 2D karty. Textová atribuce Google Maps + copyright API (kompaktní mobilní zobrazení).

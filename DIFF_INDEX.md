@@ -83,3 +83,9 @@ Výchozí commit: [b588d76](https://github.com/majnerp1/wondershift-view/commit/
 - `manifest.json`: verze 0.2.11; `frontend/{replay-scenes,replay3d,ride-export,route-map,route-point-tooltip,wondershift-dashboard}.js` pouze verze URL importů/cache-busting.
 - Testy: nový `test_archive_metadata.py`; rozšířené `map-layer-actions.test.mjs`, `map-settings.test.mjs`, `browser-chart-geometry.mjs`.
 - Dokumentace: README CZ/EN, ARCHITEKTURA, CHANGELOG, TODO, REGRESSION_TESTS, DIFF_INDEX. Žádné změny parseru, SQLite schématu, logiky zdrojů, exportu, 3D ani CAN. Reálný HA/NAS a prohlížeč čekají na kontrolu.
+
+## 0.2.12 — Google 2D oproti 0.2.11
+- `frontend/google-tiles.js` nový: session, metadata viewportu, Leaflet lifecycle a atribuce.
+- `map_sources.py`: validace nového typu, pevná URL, zákaz výstupu obrazu; `__init__.py` registrace modulu.
+- `frontend/view-settings.js`: editor CZ/EN a test; `wondershift-view-card.js`: 2D výběr a export lock; `route-point-tooltip.js`: lifecycle vrstvy; `replay3d.js`: vyloučení typu google2d z nabídky 3D. Ostatní frontendové změny jen verze importů.
+- `manifest.json`: 0.2.12. Nové testy `google-tiles.test.mjs`, `test_google_maps.py`; rozšířený `map-settings.test.mjs`. Dokumentace README CZ/EN, CHANGELOG, ARCHITEKTURA, TODO, REGRESSION_TESTS, DIFF_INDEX.

@@ -1,3 +1,4 @@
+import {googleSession,googleViewport} from "./google-tiles.js?v=0.2.12";
 // Localize known API errors only; the server protocol and unknown diagnostic text remain intact.
 function linkError(error,t){
   const messages={"Unknown primary":"Hlavní záznam nebyl nalezen.","Missing primary time":"Hlavní záznam nemá časové údaje.","Invalid or duplicate link":"Neplatné nebo duplicitní propojení.","No time overlap":"Záznamy se časově nepřekrývají.","Unknown position source":"Neznámý zdroj polohy.","Unknown parameter source":"Neznámý zdroj parametru."};
@@ -15,7 +16,7 @@ export function mapSources(config,settings){
     const url=sourceURL(s);
     // Běžné zdroje respektují explicitní potvrzení licence, Google 3D nikoli.
     let allowed=false;
-    try{allowed=s.type!=="google"&&["http:","https:"].includes(new URL(url).protocol);}catch{}
+    try{allowed=!["google","google2d"].includes(s.type)&&["http:","https:"].includes(new URL(url).protocol);}catch{}
     rows.push({...s,url,use_to_export:allowed&&s.use_to_export===true});
   }
   return rows;
@@ -46,16 +47,17 @@ export function settingsPanel(parent,hass,config,updated,t){
         const edit=()=>{
           editor.replaceChildren();let index=Number(sel.value);const row=rows[index]||{type:"xyz",enabled:true};
           const fields={},groups={};
-          for(const [key,label] of [["name",t("Název","Name")],["type",t("Typ","Type")],["url","URL ({api_key})"],["layers",t("Vrstva WMS","WMS layer")],["api_key",t("API klíč","API key")],["attribution",t("Zdroj dat / atribuce","Attribution")],["infourl",t("Podmínky / info","Terms / info")],["maxNativeZoom",t("Max. nativní zoom","Max native zoom")]]){
+          for(const [key,label] of [["name",t("Název","Name")],["type",t("Typ","Type")],["google_mode",t("Typ mapy Google","Google map type")],["url","URL ({api_key})"],["layers",t("Vrstva WMS","WMS layer")],["api_key",t("API klíč","API key")],["attribution",t("Zdroj dat / atribuce","Attribution")],["infourl",t("Podmínky / info","Terms / info")],["maxNativeZoom",t("Max. nativní zoom","Max native zoom")]]){
             const wrap=el(editor,"label");groups[key]=wrap;
             wrap.style.cssText="display:grid;gap:4px;min-width:0;align-content:start";
             if(["url","api_key","attribution","infourl","layers"].includes(key))wrap.style.gridColumn="1 / -1";
             el(wrap,"span",label);
-            const input=el(wrap,key==="type"?"select":"input");
+            const input=el(wrap,["type","google_mode"].includes(key)?"select":"input");
             input.style.cssText="width:100%;min-width:0;box-sizing:border-box";
-            if(key==="type")for(const type of ["xyz","wmts","wms","google"])el(input,"option",type==="google"?"Google 3D":type.toUpperCase()).value=type;
+            if(key==="type")for(const type of ["xyz","wmts","wms","google","google2d"])el(input,"option",type==="google"?"Google 3D":type==="google2d"?"Google 2D":type.toUpperCase()).value=type;
+            if(key==="google_mode")for(const [v,cs,en] of [["roadmap","Silniční","Roadmap"],["terrain","Terénní","Terrain"],["satellite","Satelitní (dle účtu)","Satellite (account dependent)"]])el(input,"option",t(cs,en)).value=v;
             if(key==="api_key"){input.type="password";input.autocomplete="off";input.spellcheck=false;}
-            input.value=String(row[key]??(key==="type"?"xyz":""));fields[key]=input;
+            input.value=String(row[key]??(key==="type"?"xyz":key==="google_mode"?"roadmap":""));fields[key]=input;
             if(key==="maxNativeZoom"){input.type="number";input.min=1;input.max=30;input.step=1;}
             const hints={url:t("XYZ např. https://example.org/tiles/{z}/{x}/{y}.png · z = zoom, x/y = dlaždice; {api_key} = vlastní klíč.","XYZ e.g. https://example.org/tiles/{z}/{x}/{y}.png · z = zoom, x/y = tile; {api_key} = your key."),
               layers:t("Název vrstvy z dokumentace WMS.","Layer name from WMS documentation."),
@@ -72,17 +74,21 @@ export function settingsPanel(parent,hass,config,updated,t){
           const hint=el(editor,"small");hint.style.cssText="grid-column:1 / -1;line-height:1.45;overflow-wrap:anywhere";
           const actions=el(editor,"div");actions.style.cssText="grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px;align-items:center";
           const updateType=()=>{
-            const google=fields.type.value==="google",wms=fields.type.value==="wms";
-            for(const k of ["url","attribution","infourl","maxNativeZoom"])groups[k].style.display=google?"none":"grid";
+            const google=fields.type.value==="google",google2d=fields.type.value==="google2d",wms=fields.type.value==="wms";
+            // Oba typy Google mají pevné URL a zákaz obrazového exportu; 2D vybírá mapové téma.
+            groups.google_mode.style.display=google2d?"grid":"none";
+            for(const k of ["url","attribution","infourl","maxNativeZoom"])groups[k].style.display=google||google2d?"none":"grid";
             groups.layers.style.display=wms?"grid":"none";
-            groups.use_to_export.style.display=google?"none":"inline-flex";
+            groups.use_to_export.style.display=google||google2d?"none":"inline-flex";
             hint.textContent=google?t("Google se používá pouze v 3D Replay; export je vypnutý. Klíč je mimo YAML, ne však šifrovaný.","Google is used only in 3D Replay; export is disabled. The key is outside YAML, but not encrypted."):
+              google2d?t("Povol Map Tiles API. Lze použít stejný klíč jako pro Google 3D; klíč není šifrovaný. Satelitní podklad závisí na účtu, export je zakázán.","Enable Map Tiles API. The Google 3D key may be reused; it is not encrypted. Satellite depends on the account; export is disabled."):
               t("Klíč není šifrovaný. Export zaškrtni pouze pokud jej tvoje licence dovoluje.","Key is not encrypted. Enable export only if your licence permits it.");
           };
           fields.type.onchange=updateType;updateType();
           const read=()=>{
             const data=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==="checkbox"?v.checked:v.value.trim()]));
-            if(data.type==="google"){data.use_to_export=false;delete data.maxNativeZoom;}
+            if(["google","google2d"].includes(data.type)){data.use_to_export=false;delete data.maxNativeZoom;}
+            if(data.type!=="google2d")delete data.google_mode;
             return data;
           };
           const save=async(remove=false)=>{
@@ -91,8 +97,10 @@ export function settingsPanel(parent,hass,config,updated,t){
           };
           el(actions,"button",t("Uložit zdroj","Save source")).onclick=()=>save();
           if(index>=0)el(actions,"button",t("Odstranit","Remove")).onclick=()=>save(true);
-          el(actions,"button",t("Test podkladu","Test source")).onclick=()=>{
+          el(actions,"button",t("Test podkladu","Test source")).onclick=async()=>{
             const s=read(),url=sourceURL(s);
+            // Explicitní test jen vytvoří session a ověří metadata výřezu, nestahuje obrázky.
+            if(s.type==="google2d"){try{const session=await googleSession(s,hass.language||"cs");await googleViewport(session,{north:51,south:49,east:16,west:13},7);status.textContent=t("Google 2D: token a atribuce OK.","Google 2D: session and attribution OK.");}catch{status.textContent=t("Google 2D nedostupné. Ověř klíč, Map Tiles API, omezení účtu a domény.","Google 2D unavailable. Check key, Map Tiles API, account and origin restrictions.");}return;}
             if(s.type==="google"){status.textContent=t("Google vyzkoušej v 3D Replay.","Test Google in 3D Replay.");return;}
             let probe=url.replaceAll("{z}","7").replaceAll("{x}","68").replaceAll("{y}","43");
             if(s.type==="wms"){try{const u=new URL(url);for(const [k,v] of Object.entries({SERVICE:"WMS",REQUEST:"GetMap",VERSION:"1.1.1",LAYERS:s.layers,STYLES:"",SRS:"EPSG:3857",BBOX:"1252344,6261721,1565430,6574807",WIDTH:"256",HEIGHT:"256",FORMAT:"image/png"}))u.searchParams.set(k,v);probe=u.href;}catch{status.textContent="Invalid URL";return;}}

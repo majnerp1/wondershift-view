@@ -2,6 +2,10 @@
 
 Release history / Historie verzí. Source diffs remain in Git. Historical test results describe their original environments, not current validation.
 
+## 0.2.12 — Google 2D
+- Samostatný typ Google 2D (silniční, terénní, satelitní dle účtu), klíč s Map Tiles API, automatická session a atribuce aktuálního výřezu; test tokenu a atribuce. CZ/EN, zákaz obrazového exportu, žádný offline cache ani prefetch.
+- Google 2D in the ride list and Analysis; existing Google 3D renderer and other map sources remain unchanged.
+
 ## 0.2.11 — přenosný archiv a doladění View / portable archive and View layout
 - Kniha jízd: společný pružný řádek mapového podkladu a Info jako v Analýze, barvy tras beze změny.
 - Propojené záznamy: jeden rozbalovací přehled s počtem aktivních doplňků, zalamováním cest a původním editorem pouze pro správce (CZ/EN).

@@ -1,11 +1,12 @@
-import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.11";
-import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.11";
-import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.11";
-import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.11";
-import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.11";
-import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.11";
-import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.11";
-import { rideColor } from "./route-map.js?v=0.2.11";
+import {googleInfo,blankTile} from "./google-tiles.js?v=0.2.12";
+import {timedRoute,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.12";
+import {groupedParameters,niceAxis,chartDistance,layoutChart,positionChartCursor,routeColors,routeColor} from "./analysis-layout.js?v=0.2.12";
+import {customMarkerKind,extremeStyle,eventKey,markerValue,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.12";
+import {categoryLabel,unknownSportKey,sportLabel,legacySportKey} from "./activity-labels.js?v=0.2.12";
+import {settingsRequest,mapSources,settingsPanel,linksPanel} from "./view-settings.js?v=0.2.12";
+import {profileData, resolveProfile} from "./vehicle-profiles.js?v=0.2.12";
+import { downloadOptions, nextExportName, exportTrack, exportRideReport, exportRoutePdf } from "./ride-export.js?v=0.2.12";
+import { rideColor } from "./route-map.js?v=0.2.12";
 
 const UI_EN={"Období":"Period","Celkem":"All time","Rok":"Year","Měsíc":"Month","Týden":"Week","Den":"Day","Bez časových značek":"No timestamps","Obnovit archiv":"Refresh archive","Žádné neukončené jízdy.":"No unfinished rides.","Odstranit použité Live části":"Remove used Live segments","Obnovit jízdu":"Recover ride","Všechny kategorie":"All categories","Bez kategorie":"No category","Všechny motocykly":"All motorcycles","Bez VIN":"No VIN","Filtry jízd":"Ride filters","Datum":"Date","Délka (km)":"Distance (km)","Doba (min)":"Duration (min)","Vymazat filtry":"Clear filters","Na mapu vše z filtru":"Show all filtered rides","Na mapu nic":"Clear map selection","Žádné jízdy neodpovídají filtru.":"No matching rides.","Zpět do knihy jízd":"Back to ride log","Vyber jízdu v knize jízd.":"Select a ride in the ride log.","Vrátit úpravu":"Undo edit","Mapový podklad ":"Basemap ","Detail podkladu A4 ":"A4 map detail ","Běžný":"Normal","Mapa A4 · PDF":"A4 map · PDF","Od":"From","Do":"To","Nadmořská výška":"Elevation","Kniha jízd":"Ride log","Zobrazit na mapě":"Show on map","Upravená":"Edited","Zrušit":"Cancel","Uložit":"Save","Název":"Name","Rozdělit":"Split","Sloučit":"Merge","Grafy":"Charts","Značky na mapě":"Map markers","Start":"Start","Cíl":"Finish","Největší náklon":"Maximum lean","Zásah ABS":"ABS intervention","Název ":"Name ","Zdrojová jízda ":"Source ride ","Přidat celou jízdu":"Add whole ride","Přidat úsek":"Add section","Náhled":"Preview","Náhled zdrojové jízdy":"Source ride preview"};
 
@@ -193,6 +194,8 @@ class WonderShiftViewCard extends HTMLElement {
       if (customMap) basemaps.push(customMap);
       const configured = mapSources(mapConfig,this.settings);
       for (const layer of configured) {
+        // Google 2D vrstvu spravuje Leaflet plugin, nikoli obecný XYZ/export.
+        if(layer.type==="google2d"){if(layer.api_key&&!basemaps.some(b=>b.name===layer.name))basemaps.push({...layer,infourl:googleInfo,use_to_export:false});continue;}
         if (!layer?.name || typeof layer.url !== "string" || !layer.attribution
           || basemaps.some(base => base.name === layer.name)) continue;
         if (layer.type === "wms") {
@@ -208,7 +211,8 @@ class WonderShiftViewCard extends HTMLElement {
       const mapHost = document.createElement("div");
       const showMap = (base) => {
         host.exportMap = null;
-        const exportAllowed = base ? base === osm || base.use_to_export === true : options.use_to_export === true;
+        const google2d=base?.type==="google2d";
+        const exportAllowed = google2d?false:base ? base === osm || base.use_to_export === true : options.use_to_export === true;
         host.exportBase = exportAllowed && base !== osm ? base || (options.tile_layer_url ? {
           ...options.tile_layer_options, url: options.tile_layer_url, attribution: options.tile_layer_attribution,
         } : null) : null;
@@ -218,16 +222,16 @@ class WonderShiftViewCard extends HTMLElement {
           ...options, type: "custom:map-card", focus_entity: id, zoom, entities,
           plugins: [...(options.plugins || []), {
             name: "WonderShift body trasy",
-            url: new URL("./route-point-tooltip.js?v=0.2.11", import.meta.url).href,
-            options: {moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
+            url: new URL("./route-point-tooltip.js?v=0.2.12", import.meta.url).href,
+            options: {google2d:google2d?{api_key:base.api_key,google_mode:base.google_mode,language:this._hass?.language||"cs",error:this.t("Google 2D nedostupné – ověř API klíč a účet.","Google 2D unavailable – check API key and account.")}:null,moreLabel:this.t("dalších","more"),points: routePoints, labels: pointLabels, extremeMarkers, overview, anchors:markers.filter(m=>["start","finish"].includes(m.properties.kind)).map(m=>m.geometry.coordinates)},
           }],
-          ...(base?.type === "wms" ? {vector_style: false} : {}),
-          tile_layer_url: base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
-          wms: base?.type === "wms" ? [{
+          ...(base?.type === "wms" || google2d ? {vector_style: false} : {}),
+          tile_layer_url: google2d?blankTile:base?.type === "wms" ? "" : base?.url ?? options.tile_layer_url,
+          wms: google2d?[]:base?.type === "wms" ? [{
             name: base.name, url: base.url, visible: true,
             options: {layers: base.layers, version: "1.1.1", format: "image/png", attribution: base.attribution},
           }] : options.wms,
-          tile_layer_attribution: base?.attribution ?? options.tile_layer_attribution,
+          tile_layer_attribution: google2d?"":base?.attribution ?? options.tile_layer_attribution,
           tile_layers: base ? [] : options.tile_layers,
           tile_layer_options: {referrerPolicy: "strict-origin", ...options.tile_layer_options,
             ...(base?.maxNativeZoom ? {maxNativeZoom: base.maxNativeZoom} : {})},
@@ -352,7 +356,7 @@ class WonderShiftViewCard extends HTMLElement {
       this.replay3dSession=null;session.close?.();button.disabled=false;this.flushReplayRefresh();
     };
     try{
-      const mod=await import("./replay3d.js?v=0.2.11");
+      const mod=await import("./replay3d.js?v=0.2.12");
       if(this.replay3dSession!==session||!button.isConnected){close();return;}
       const dispose=await mod.openReplay(this.body,{...options,settings:this.settings,config:this.config,hass:this._hass,t:(a,b)=>this.t(a,b),close});
       if(this.replay3dSession!==session||!button.isConnected){dispose?.();close();return;}

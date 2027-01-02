@@ -65,3 +65,7 @@ assert.equal(admin.children[0].children[0].textContent,"Propojené záznamy (0)"
 admin.children[0].open=true;await admin.children[0].ontoggle();
 assert(button(admin,"Uložit propojení"));
 console.log("PASS unified linked records panel, zero links and read-only EN.");
+
+// Google 2D zůstává samostatný typ, ne obecný XYZ a nelze exportovat.
+const google2d=mapSources({}, {maps:[{name:"Google 2D",type:"google2d",google_mode:"terrain",api_key:"demo-key",url:"https://example.invalid/{z}/{x}/{y}",use_to_export:true}]});
+assert.equal(google2d[0].use_to_export,false);

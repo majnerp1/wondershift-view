@@ -27,3 +27,7 @@ Výsledek zaznamenej s verzí HA, View, prohlížečem a skutečnými daty; test
 - Python: 31/33 úspěšně; 2 existující FIT testy blokuje nedostupná závislost fitdecode. Nové 4 migrační testy prošly (restart, přenos, obnovení indexu, konflikt, opakování, selhání zápisu/úklidu, poškozený soubor a prázdný archiv).
 - JS: 12/12 sad, včetně společné geometrie ovladačů v DOM double, původní barvy Knihy jízd, sjednocení panelu, nulového počtu a read-only EN. Skutečný Chromium test je připraven i pro Knihu jízd, zde neproveden: chybí binární executable chromium.
 - Reálná migrace na HA/NAS a telefon v obou orientacích dosud neověřeny; před aktualizací zálohuj NAS i HA. Žádné skutečné VIN/MAC nebo záznamy v nových testech.
+
+## 0.2.12
+- 13/13 JS sad včetně simulovaných session, 403, výřezové atribuce před načtením vrstvy, posunu, cleanup a zákazu exportu. Python 32/34; 2 existující FIT testy blokuje chybějící fitdecode. Nová validace Google 2D prošla.
+- Bez reálného Google API klíče či HA nelze ověřit CORS, skutečný renderer Map Card, atribuci/zoom na mobilu ani dostupnost účtu. Neprovádělo se žádné placené volání. Zbývá praktická zkouška v HA.

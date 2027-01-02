@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import {googleSession,googleViewport,attachGoogleTiles} from "../custom_components/wondershift_view/frontend/google-tiles.js";
+import {mapSources} from "../custom_components/wondershift_view/frontend/view-settings.js";
+const calls=[];
+let denied=false;
+globalThis.fetch=async (url,opt)=>{
+  calls.push({url,opt});
+  if(denied)return {ok:false,status:403,json:async()=>({})};
+  return {ok:true,json:async()=>url.includes("createSession")?{session:"test-session",expiry:String(Date.now()/1000+3600),tileWidth:256,tileHeight:256}:{copyright:"Map data © Test",maxZoomRects:[{maxZoom:19},{maxZoom:17}]}};
+};
+const source={name:"Google Terrain",type:"google2d",google_mode:"terrain",api_key:"test-key",language:"cs",error:"Unavailable",use_to_export:true};
+const [a,b]=await Promise.all([googleSession(source),googleSession(source)]);
+assert.equal(a,b);assert.equal(calls.length,1);
+assert.deepEqual(JSON.parse(calls[0].opt.body),{mapType:"terrain",language:"cs-CZ",region:"CZ",layerTypes:["layerRoadmap"]});
+assert.match(a.url,/\/v1\/2dtiles\/\{z\}\/\{x\}\/\{y\}/);
+const view=await googleViewport(a,{north:90,south:-90,west:170,east:190},10);
+assert.equal(view.maxZoom,17);assert.equal(view.copyright,"Map data © Test");
+const query=new URL(calls.at(-1).url).searchParams;
+assert.equal(query.get("east"),"-170");assert.equal(query.get("west"),"170");assert.equal(query.get("north"),"89.999");
+assert.equal(mapSources({}, {maps:[source]})[0].use_to_export,false);
+denied=true;await assert.rejects(googleSession({...source,google_mode:"satellite"}),/HTTP 403/);denied=false;
+const handlers=new Map(),layers=[];let credit,removed=false;
+globalThis.document={createElement:()=>({style:{},textContent:""})};
+const map={on:(e,f)=>handlers.set(e,f),off:e=>handlers.delete(e),getBounds:()=>({getNorth:()=>51,getSouth:()=>49,getWest:()=>13,getEast:()=>15}),getZoom:()=>12};
+const L={control:()=>({addTo(){credit=this.onAdd();},remove(){removed=true;}}),tileLayer:(url,opts)=>{
+  const l={url,opts,on(){},addTo(){assert.match(credit.textContent,/Map data © Test/);layers.push(this);},remove(){this.removed=true;}};return l;
+}};
+const stop=attachGoogleTiles(L,map,source);
+await new Promise(r=>setTimeout(r,150));assert.equal(layers.length,1);assert.equal(layers[0].opts.keepBuffer,0);
+handlers.get("movestart zoomstart")();assert.equal(layers[0].removed,true);
+handlers.get("moveend zoomend resize")();await new Promise(r=>setTimeout(r,150));assert.equal(layers.length,2);
+stop();assert.equal(removed,true);assert.equal(layers[1].removed,true);assert.equal(handlers.size,0);
+console.log("PASS Google 2D sessions, attribution before visible layer, bounded viewport, 403, export lock and cleanup.");

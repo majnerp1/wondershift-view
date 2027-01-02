@@ -1,5 +1,6 @@
-import {placeCallouts} from "./marker-layout.js?v=0.2.11";
-import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.11";
+import {attachGoogleTiles} from "./google-tiles.js?v=0.2.12";
+import {placeCallouts} from "./marker-layout.js?v=0.2.12";
+import {extremeSvg,markerSize,badgeHeight} from "./extreme-markers.js?v=0.2.12";
 function nearLine(points, cursor) {
   for (let index = 0; index < points.length; index++) {
     const start = points[Math.max(0, index - 1)];
@@ -25,11 +26,14 @@ export default function (L, Plugin) {
       this.extremeLayers=[];
       this.labels = options.labels || [];
       this.overview = options.overview || [];
+      this.google2d=options.google2d;
       this.moreLabel = options.moreLabel || "dalších";
     }
 
     renderMap() {
       if (this.tooltip) return;
+      // Jen explicitně zvolená Google 2D mapa, životní cyklus shodný s pluginem.
+      if(this.google2d)this.googleCleanup=attachGoogleTiles(L,this.map,this.google2d);
       this.replayPosition = event => {
         if(!event.detail){this.replayMarker?.remove();this.replayMarker=null;return;}
         if(!this.replayMarker)this.replayMarker=L.circleMarker(event.detail,{radius:8,color:"#fff",weight:2,fillColor:"#e09b32",fillOpacity:1,interactive:false}).addTo(this.map);
@@ -172,6 +176,7 @@ export default function (L, Plugin) {
     }
 
     destroy() {
+      this.googleCleanup?.();this.googleCleanup=null;
       this.map.getContainer().removeEventListener("wondershift-replay-position",this.replayPosition);
       this.replayMarker?.remove();
       this.extremeLayers.forEach(layer=>layer.remove());this.extremeLayers=[];

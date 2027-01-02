@@ -18,3 +18,6 @@
 
 - [x] 0.2.11: společný layout podkladu a Info v Knize jízd; jeden panel propojených záznamů, počet a přehled; vazby a profily v samostatných NAS JSON včetně migrace, mapy v HA. Nové texty CZ/EN.
 - [ ] Prakticky ověřit 0.2.11 v HA: záloha před aktualizací, migrace skutečných vazeb/profilů a restart, přístupová práva NAS, výpis jízd v obou orientacích, počet a dlouhé cesty, uživatel bez admin oprávnění a případ přenosu archivu. Ověřit FIT testy a skutečný Chromium (zde chyběl dekodér a binární soubor).
+
+- [x] 0.2.12: Google 2D, session, výřezová atribuce, blok exportu, CZ/EN.
+- [ ] Ověřit Google 2D na skutečném HA s omezeným klíčem, CORS/referrer, přepínání map, zoom/pan, 403, dlouhou relaci, atribuci a obě orientace. Google 3D nezměněno.

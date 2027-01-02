@@ -1,11 +1,11 @@
-import {nextExportName,rideExportStem,downloadOptions,loadImage} from "./ride-export.js?v=0.2.11";
-import {groupedParameters} from "./analysis-layout.js?v=0.2.11";
-import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.11";
-import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.11";
-import {upgradedSportKey} from "./activity-labels.js?v=0.2.11";
+import {nextExportName,rideExportStem,downloadOptions,loadImage} from "./ride-export.js?v=0.2.12";
+import {groupedParameters} from "./analysis-layout.js?v=0.2.12";
+import {placeCallouts,paintCallout} from "./marker-layout.js?v=0.2.12";
+import {abbreviation,extremeColor,minChoice,choiceKey,choiceEdge,eventColor,eventKey,extremeSvg,extremeStyle,paintExtreme,badgeHeight,markerSize,eventKinds,pairLapNotes,mergeLapMarkers} from "./extreme-markers.js?v=0.2.12";
+import {upgradedSportKey} from "./activity-labels.js?v=0.2.12";
 /** Samostatný WebGL přehrávač. Knihovny se načítají pouze při otevření. */
-import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.11";
-import {mapSources} from "./view-settings.js?v=0.2.11";
+import {timedRoute,partialRoute,highlights,visibleHighlights,routeBounds,filmCamera,smoothCamera,cameraElevation,playbackRate,distanceTimeline,advanceReplay} from "./replay-scenes.js?v=0.2.12";
+import {mapSources} from "./view-settings.js?v=0.2.12";
 // Export je výhradně lokální: soubor s GPS geometrií neobsahuje mapové snímky ani klíče.
 export {nextExportName,rideExportStem};
 const mp4Types=["video/mp4;codecs=avc1.42E028","video/mp4;codecs=avc1","video/mp4"];
@@ -120,7 +120,7 @@ export async function openReplay(parent,{summary,samples,tracks,series,meta,even
   const title=el(bar,"strong","WonderShift · 3D Replay");
   const exit=el(bar,"button",t("Zavřít","Close"));exit.onclick=close;
   const styleLink=el(root,"link");styleLink.rel="stylesheet";styleLink.href="/wondershift-view/maplibre-gl.css?v=5.6.1";
-  const sources=[{name:"OpenFreeMap",type:"vector",use_to_export:true,attribution:baseCredit},...mapSources(config?.map_card,settings)];
+  const sources=[{name:"OpenFreeMap",type:"vector",use_to_export:true,attribution:baseCredit},...mapSources(config?.map_card,settings).filter(s=>s.type!=="google2d")];
   const selector=el(bar,"select");sources.forEach((s,i)=>el(selector,"option",s.name).value=String(i));
   selector.value=String(Math.max(0,sources.findIndex(s=>s.name===pref.source)));
   const field=(p,label,type,initial)=>{const wrap=el(p,"label",label+" ");const n=el(wrap,"input");n.type=type;if(type==="checkbox")n.checked=initial;else n.value=initial;return n;};
